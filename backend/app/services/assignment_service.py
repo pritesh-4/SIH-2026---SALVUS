@@ -342,6 +342,37 @@ async def create_assignment(
     created = await get_assignment_by_id(db, assignment_id)
     if not created:
         raise RuntimeError("Failed to retrieve created assignment.")
+
+    # Dispatch citizen notification for rescue team assignment
+    if incident.reporter_id:
+        try:
+            from app.auth.jwt_handler import UserRole
+            from app.models.notification import NotificationPriority, NotificationType
+            from app.services import notification_service
+
+            await notification_service.create_notification(
+                db=db,
+                recipient_id=incident.reporter_id,
+                recipient_role=UserRole.CITIZEN,
+                type=NotificationType.RESPONDER_ASSIGNED,
+                priority=NotificationPriority.IMPORTANT,
+                title="Rescue Team Assigned",
+                message=(
+                    f"Rescue unit {responder.unit_name} ({responder.capability}) "
+                    f"has been assigned to your distress location."
+                ),
+                incident_id=incident.id,
+                assignment_id=assignment_id,
+                dedup_key=f"incident:{incident.id}:assigned:{responder.id}",
+                metadata={
+                    "ticket_id": incident.ticket_id,
+                    "unit_name": responder.unit_name,
+                    "capability": responder.capability,
+                },
+            )
+        except Exception:
+            pass
+
     return created
 
 
@@ -514,4 +545,97 @@ async def update_assignment_status(
         await db.rollback()
         raise
 
-    return await get_assignment_by_id(db, assignment_id)
+    updated_assignment = await get_assignment_by_id(db, assignment_id)
+
+    # Dispatch citizen lifecycle notifications
+    if updated_assignment and incident and incident.reporter_id:
+        try:
+            from app.auth.jwt_handler import UserRole
+            from app.models.notification import NotificationPriority, NotificationType
+            from app.services import notification_service
+
+            responder = await get_responder_by_id(db, updated_assignment.responder_id)
+            unit_name = responder.unit_name if responder else "Rescue unit"
+
+            if target_status == AssignmentStatus.EN_ROUTE.value:
+                await notification_service.create_notification(
+                    db=db,
+                    recipient_id=incident.reporter_id,
+                    recipient_role=UserRole.CITIZEN,
+                    type=NotificationType.RESPONDER_EN_ROUTE,
+                    priority=NotificationPriority.URGENT,
+                    title="Rescue Team En Route",
+                    message=(
+                        f"{unit_name} is en route to your coordinates. Maintain position if safe."
+                    ),
+                    incident_id=incident.id,
+                    assignment_id=assignment_id,
+                    dedup_key=f"incident:{incident.id}:state:EN_ROUTE",
+                    metadata={"ticket_id": incident.ticket_id, "status": "EN_ROUTE"},
+                )
+            elif target_status == AssignmentStatus.NEARBY.value:
+                await notification_service.create_notification(
+                    db=db,
+                    recipient_id=incident.reporter_id,
+                    recipient_role=UserRole.CITIZEN,
+                    type=NotificationType.RESPONDER_NEARBY,
+                    priority=NotificationPriority.URGENT,
+                    title="Rescue Team Nearby",
+                    message=(
+                        f"{unit_name} is approaching your immediate vicinity (<500m). "
+                        f"Signal with flashlight or sound if possible."
+                    ),
+                    incident_id=incident.id,
+                    assignment_id=assignment_id,
+                    dedup_key=f"incident:{incident.id}:state:NEARBY",
+                    metadata={"ticket_id": incident.ticket_id, "status": "NEARBY"},
+                )
+            elif target_status == AssignmentStatus.ON_SCENE.value:
+                await notification_service.create_notification(
+                    db=db,
+                    recipient_id=incident.reporter_id,
+                    recipient_role=UserRole.CITIZEN,
+                    type=NotificationType.RESPONDER_ON_SCENE,
+                    priority=NotificationPriority.URGENT,
+                    title="Rescue Team On Scene",
+                    message=f"{unit_name} has arrived on scene at your location.",
+                    incident_id=incident.id,
+                    assignment_id=assignment_id,
+                    dedup_key=f"incident:{incident.id}:state:ON_SCENE",
+                    metadata={"ticket_id": incident.ticket_id, "status": "ON_SCENE"},
+                )
+            elif target_status == AssignmentStatus.COMPLETED.value:
+                await notification_service.create_notification(
+                    db=db,
+                    recipient_id=incident.reporter_id,
+                    recipient_role=UserRole.CITIZEN,
+                    type=NotificationType.INCIDENT_RESOLVED,
+                    priority=NotificationPriority.INFO,
+                    title="Emergency Mission Resolved",
+                    message=(
+                        f"Emergency #{incident.ticket_id} has been marked resolved. "
+                        "Location secured."
+                    ),
+                    incident_id=incident.id,
+                    assignment_id=assignment_id,
+                    dedup_key=f"incident:{incident.id}:state:RESOLVED",
+                    metadata={"ticket_id": incident.ticket_id, "status": "RESOLVED"},
+                )
+            elif target_status == AssignmentStatus.CANCELLED.value:
+                await notification_service.create_notification(
+                    db=db,
+                    recipient_id=incident.reporter_id,
+                    recipient_role=UserRole.CITIZEN,
+                    type=NotificationType.INCIDENT_CANCELLED,
+                    priority=NotificationPriority.INFO,
+                    title="Rescue Assignment Cancelled",
+                    message=f"Rescue assignment for #{incident.ticket_id} was cancelled.",
+                    incident_id=incident.id,
+                    assignment_id=assignment_id,
+                    dedup_key=f"incident:{incident.id}:assignment_cancelled:{assignment_id}",
+                    metadata={"ticket_id": incident.ticket_id, "status": "CANCELLED"},
+                )
+        except Exception:
+            pass
+
+    return updated_assignment

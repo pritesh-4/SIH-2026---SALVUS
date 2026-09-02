@@ -29,6 +29,11 @@ async def test_db():
 @pytest_asyncio.fixture(autouse=True)
 async def reset_seed_tables(test_db):
     """Reset and seed tables before each test to guarantee repeatable test isolation."""
+    from app.services.sms.factory import get_sms_provider
+
+    get_sms_provider(force_refresh=True)
+    await test_db.execute("DELETE FROM notification_deliveries")
+    await test_db.execute("DELETE FROM notifications")
     await test_db.execute("DELETE FROM incident_events")
     await test_db.execute("DELETE FROM incident_attachments")
     await test_db.execute("DELETE FROM ai_triage_assessments")

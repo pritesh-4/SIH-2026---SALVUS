@@ -154,6 +154,35 @@ async def run_async_ai_triage(
                 ticket_id=fresh_incident.ticket_id,
             )
 
+            # Dispatch citizen notification for triage assessment completion
+            if fresh_incident.reporter_id:
+                try:
+                    from app.auth.jwt_handler import UserRole
+                    from app.models.notification import NotificationPriority, NotificationType
+                    from app.services import notification_service
+
+                    await notification_service.create_notification(
+                        db=db,
+                        recipient_id=fresh_incident.reporter_id,
+                        recipient_role=UserRole.CITIZEN,
+                        type=NotificationType.TRIAGE_COMPLETED,
+                        priority=NotificationPriority.INFO,
+                        title="Distress Assessment Completed",
+                        message=(
+                            f"Emergency #{fresh_incident.ticket_id} triage completed "
+                            f"({assessment.severity.value} priority). Operational dispatch active."
+                        ),
+                        incident_id=incident_id,
+                        dedup_key=f"incident:{incident_id}:triage:{new_hash}",
+                        metadata={
+                            "ticket_id": fresh_incident.ticket_id,
+                            "severity": assessment.severity.value,
+                            "confidence": assessment.confidence,
+                        },
+                    )
+                except Exception:
+                    pass
+
             logger.info(
                 f"[Async Triage] Triage completed successfully for #{fresh_incident.ticket_id} "
                 f"via {assessment.provider} ({assessment.confidence:.2f} conf, "

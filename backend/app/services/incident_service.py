@@ -675,6 +675,32 @@ async def verify_incident_triage(
     )
 
     await db.commit()
+
+    # Dispatch citizen notification for verified incident
+    if target_status == IncidentStatus.VERIFIED.value and incident.reporter_id:
+        try:
+            from app.auth.jwt_handler import UserRole
+            from app.models.notification import NotificationPriority, NotificationType
+            from app.services import notification_service
+
+            await notification_service.create_notification(
+                db=db,
+                recipient_id=incident.reporter_id,
+                recipient_role=UserRole.CITIZEN,
+                type=NotificationType.INCIDENT_VERIFIED,
+                priority=NotificationPriority.IMPORTANT,
+                title="Distress Verified by Command",
+                message=(
+                    f"Emergency #{incident.ticket_id} verified by emergency dispatch coordinators. "
+                    f"Coordinating response unit."
+                ),
+                incident_id=incident.id,
+                dedup_key=f"incident:{incident.id}:verified",
+                metadata={"ticket_id": incident.ticket_id, "status": "VERIFIED"},
+            )
+        except Exception:
+            pass
+
     return await get_incident_by_id(db, incident_id)
 
 

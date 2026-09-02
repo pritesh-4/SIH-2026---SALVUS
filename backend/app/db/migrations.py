@@ -256,6 +256,45 @@ async def run_migrations(db: aiosqlite.Connection) -> None:
         )
     """)
 
+    # 11. Persistent Notifications Table (Authoritative Real-Time Engine)
+    await db.execute("""
+        CREATE TABLE IF NOT EXISTS notifications (
+            id TEXT PRIMARY KEY,
+            recipient_id TEXT NOT NULL,
+            recipient_role TEXT NOT NULL,
+            type TEXT NOT NULL,
+            priority TEXT NOT NULL DEFAULT 'INFO',
+            title TEXT NOT NULL,
+            message TEXT NOT NULL,
+            incident_id TEXT,
+            assignment_id TEXT,
+            metadata TEXT,
+            read_at TEXT,
+            dedup_key TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+
+    # 12. Notification Deliveries Table (External Delivery State Tracking & Audit Trail)
+    await db.execute("""
+        CREATE TABLE IF NOT EXISTS notification_deliveries (
+            id TEXT PRIMARY KEY,
+            notification_id TEXT,
+            incident_id TEXT,
+            channel TEXT NOT NULL,
+            recipient_id TEXT,
+            recipient_phone TEXT,
+            provider TEXT NOT NULL,
+            status TEXT NOT NULL,
+            is_demo INTEGER NOT NULL DEFAULT 1,
+            dedup_key TEXT,
+            error_message TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+
     # Indexes for high-performance spatial, status & identity queries
     await db.execute("CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status)")
     await db.execute(
@@ -324,8 +363,44 @@ async def run_migrations(db: aiosqlite.Connection) -> None:
     await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email)")
     await db.execute("CREATE INDEX IF NOT EXISTS idx_users_role ON users(role)")
 
+    # Notification Engine Indexes
+    await db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notifications_recipient_unread "
+        "ON notifications(recipient_id, read_at)"
+    )
+    await db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notifications_recipient_created "
+        "ON notifications(recipient_id, created_at DESC)"
+    )
+    await db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notifications_role_created "
+        "ON notifications(recipient_role, created_at DESC)"
+    )
+    await db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notifications_incident ON notifications(incident_id)"
+    )
+    await db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_dedup "
+        "ON notifications(recipient_id, dedup_key) "
+        "WHERE dedup_key IS NOT NULL"
+    )
+
+    await db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_deliveries_incident_id "
+        "ON notification_deliveries(incident_id)"
+    )
+    await db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_deliveries_recipient_id "
+        "ON notification_deliveries(recipient_id)"
+    )
+    await db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_deliveries_dedup "
+        "ON notification_deliveries(dedup_key) WHERE dedup_key IS NOT NULL"
+    )
+
     await db.commit()
     print(
         "[DB] Migrations complete with users, idempotency, concurrency locks, triage audit, "
-        "assignments, attachments, citizen profiles, and emergency contacts."
+        "assignments, attachments, citizen profiles, emergency contacts, notifications, "
+        "and deliveries."
     )

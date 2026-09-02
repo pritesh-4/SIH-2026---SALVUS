@@ -1,6 +1,7 @@
 import { NavLink, Link } from 'react-router-dom'
 import { CitizenThemeToggle } from '../ui'
 import { useAuth } from '../../hooks/useAuth'
+import { NotificationCenter } from '../notifications/NotificationCenter'
 
 export const Navbar = ({ unreadAlertsCount = 0 }) => {
   const { user, logout } = useAuth()
@@ -68,6 +69,9 @@ export const Navbar = ({ unreadAlertsCount = 0 }) => {
 
         {/* Right Section: Theme Toggle, Live Status & User Profile / Logout */}
         <div className="flex items-center gap-2.5 sm:gap-3.5 text-xs">
+          {/* Operational Notification Center */}
+          <NotificationCenter align="right" />
+
           {/* Theme Toggle for Citizens */}
           <CitizenThemeToggle />
 

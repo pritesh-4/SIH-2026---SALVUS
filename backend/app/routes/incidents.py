@@ -36,9 +36,12 @@ from app.models import (
     IncidentSingleResponse,
     IncidentStatus,
     IncidentStatusUpdate,
+    NotificationPriority,
+    NotificationType,
 )
-from app.services import candidate_generation, incident_service
+from app.services import candidate_generation, incident_service, notification_service
 from app.services.async_triage_task import run_async_ai_triage
+from app.services.sms_service import dispatch_sos_emergency_contacts_task
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -101,12 +104,81 @@ async def create_incident(
     except Exception:
         pass  # Socket emission is best-effort
 
+    # Dispatch persistent notifications (Citizen confirmation + Authority critical dispatch)
+    try:
+        # 1. Citizen notification
+        if incident.reporter_id:
+            if incident.is_sos:
+                await notification_service.create_notification(
+                    db=db,
+                    recipient_id=incident.reporter_id,
+                    recipient_role=UserRole.CITIZEN,
+                    type=NotificationType.SOS_RECEIVED,
+                    priority=NotificationPriority.CRITICAL,
+                    title="Distress Beacon Active",
+                    message=(
+                        f"SOS distress beacon #{incident.ticket_id} received. "
+                        f"Live rescue tracking and dispatch telemetry active."
+                    ),
+                    incident_id=incident.id,
+                    dedup_key=f"incident:{incident.id}:sos_received",
+                    metadata={"ticket_id": incident.ticket_id, "is_sos": True},
+                )
+            else:
+                await notification_service.create_notification(
+                    db=db,
+                    recipient_id=incident.reporter_id,
+                    recipient_role=UserRole.CITIZEN,
+                    type=NotificationType.INCIDENT_CREATED,
+                    priority=NotificationPriority.IMPORTANT,
+                    title="Emergency Incident Logged",
+                    message=(
+                        f"Incident #{incident.ticket_id} ({incident.type.upper()}) "
+                        f"registered with emergency operations."
+                    ),
+                    incident_id=incident.id,
+                    dedup_key=f"incident:{incident.id}:created",
+                    metadata={"ticket_id": incident.ticket_id, "is_sos": False},
+                )
+
+        # 2. Authority operational alert (for critical incidents or SOS distress)
+        if incident.is_sos or incident.severity in ("CRITICAL", "HIGH"):
+            await notification_service.create_notification(
+                db=db,
+                recipient_id="authorities",
+                recipient_role=UserRole.AUTHORITY,
+                type=NotificationType.AUTHORITY_NEW_CRITICAL_INCIDENT,
+                priority=NotificationPriority.CRITICAL,
+                title=f"CRITICAL DISPATCH: #{incident.ticket_id}",
+                message=(
+                    f"New {incident.type.upper()} distress beacon reported at "
+                    f"{incident.latitude:.4f}, {incident.longitude:.4f} "
+                    f"({incident.affected_count} affected). Immediate allocation required."
+                ),
+                incident_id=incident.id,
+                dedup_key=f"authority:incident:{incident.id}:critical_new",
+                metadata={
+                    "ticket_id": incident.ticket_id,
+                    "severity": incident.severity,
+                    "is_sos": incident.is_sos,
+                },
+            )
+    except Exception:
+        pass  # Notification failure is isolated from primary emergency response
+
     # Dispatch asynchronous background AI decision-support triage
     background_tasks.add_task(
         run_async_ai_triage,
         incident_id=incident.id,
         request_id=request_id,
     )
+
+    # Dispatch asynchronous external SMS alerts to emergency contacts for genuine SOS
+    if incident.is_sos:
+        background_tasks.add_task(
+            dispatch_sos_emergency_contacts_task,
+            incident_id=incident.id,
+        )
 
     return IncidentSingleResponse(data=incident)
 

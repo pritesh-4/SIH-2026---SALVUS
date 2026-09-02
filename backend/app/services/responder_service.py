@@ -114,6 +114,51 @@ async def update_responder_location(
         (latitude, longitude, now, now, responder_id),
     )
     await db.commit()
+
+    # Intelligent proximity policy check:
+    # High-frequency GPS updates do NOT trigger notification spam.
+    # ONLY when an EN_ROUTE/ASSIGNED unit enters the nearby zone (<500m) for an active incident,
+    # emit the RESPONDER_NEARBY notification ONCE (dedup_key guarantees at-most-once).
+    assigned_inc_id = row["assigned_incident_id"]
+    responder_status = row["status"]
+
+    if assigned_inc_id and responder_status in ("EN_ROUTE", "ASSIGNED"):
+        try:
+            from app.auth.jwt_handler import UserRole
+            from app.models.notification import NotificationPriority, NotificationType
+            from app.services import notification_service
+            from app.services.incident_service import get_incident_by_id
+            from app.services.routing_service import haversine_distance_km
+
+            incident = await get_incident_by_id(db, assigned_inc_id)
+            if incident and incident.reporter_id and incident.status in ("EN_ROUTE", "ASSIGNED"):
+                dist_km = haversine_distance_km(
+                    latitude, longitude, incident.latitude, incident.longitude
+                )
+                if dist_km <= 0.5:  # 500 meter proximity threshold
+                    await notification_service.create_notification(
+                        db=db,
+                        recipient_id=incident.reporter_id,
+                        recipient_role=UserRole.CITIZEN,
+                        type=NotificationType.RESPONDER_NEARBY,
+                        priority=NotificationPriority.URGENT,
+                        title="Rescue Team Nearby",
+                        message=(
+                            f"Rescue unit {row['unit_name']} is approaching your "
+                            "immediate vicinity (<500m). Signal with flashlight or sound."
+                        ),
+                        incident_id=incident.id,
+                        dedup_key=f"incident:{incident.id}:state:NEARBY",
+                        metadata={
+                            "ticket_id": incident.ticket_id,
+                            "unit_name": row["unit_name"],
+                            "status": "NEARBY",
+                            "distance_km": round(dist_km, 3),
+                        },
+                    )
+        except Exception:
+            pass
+
     return await get_responder_by_id(db, responder_id)
 
 
@@ -443,6 +488,38 @@ async def reassign_responder_to_incident(
         )
 
         await db.commit()
+
+        # Dispatch citizen reassignment notification
+        if incident and incident.reporter_id:
+            try:
+                from app.auth.jwt_handler import UserRole
+                from app.models.notification import NotificationPriority, NotificationType
+                from app.services import notification_service
+
+                await notification_service.create_notification(
+                    db=db,
+                    recipient_id=incident.reporter_id,
+                    recipient_role=UserRole.CITIZEN,
+                    type=NotificationType.ASSIGNMENT_CHANGED,
+                    priority=NotificationPriority.IMPORTANT,
+                    title="Rescue Team Updated",
+                    message=(
+                        f"Rescue assignment updated: unit {new_responder.unit_name} "
+                        f"is now assigned to your emergency."
+                    ),
+                    incident_id=incident.id,
+                    assignment_id=new_assignment_id,
+                    dedup_key=f"incident:{incident.id}:reassigned:{new_responder.id}",
+                    metadata={
+                        "ticket_id": incident.ticket_id,
+                        "new_unit_name": new_responder.unit_name,
+                        "previous_unit_name": (
+                            previous_responder.unit_name if previous_responder else None
+                        ),
+                    },
+                )
+            except Exception:
+                pass
     except Exception:
         await db.rollback()
         raise
@@ -593,6 +670,88 @@ async def advance_responder_lifecycle(
 
             await db.commit()
             updated_incident = await get_incident_by_id(db, incident_id)
+
+            # Dispatch citizen lifecycle notifications
+            if updated_incident and updated_incident.reporter_id:
+                try:
+                    from app.auth.jwt_handler import UserRole
+                    from app.models.notification import NotificationPriority, NotificationType
+                    from app.services import notification_service
+
+                    unit_name = responder.unit_name
+
+                    if target_status == "EN_ROUTE":
+                        await notification_service.create_notification(
+                            db=db,
+                            recipient_id=updated_incident.reporter_id,
+                            recipient_role=UserRole.CITIZEN,
+                            type=NotificationType.RESPONDER_EN_ROUTE,
+                            priority=NotificationPriority.URGENT,
+                            title="Rescue Team En Route",
+                            message=(
+                                f"{unit_name} is en route to your coordinates. "
+                                "Maintain position if safe."
+                            ),
+                            incident_id=updated_incident.id,
+                            dedup_key=f"incident:{updated_incident.id}:state:EN_ROUTE",
+                            metadata={
+                                "ticket_id": updated_incident.ticket_id,
+                                "status": "EN_ROUTE",
+                            },
+                        )
+                    elif target_status == "NEARBY":
+                        await notification_service.create_notification(
+                            db=db,
+                            recipient_id=updated_incident.reporter_id,
+                            recipient_role=UserRole.CITIZEN,
+                            type=NotificationType.RESPONDER_NEARBY,
+                            priority=NotificationPriority.URGENT,
+                            title="Rescue Team Nearby",
+                            message=(
+                                f"{unit_name} is approaching your immediate vicinity (<500m). "
+                                f"Signal with flashlight or sound if possible."
+                            ),
+                            incident_id=updated_incident.id,
+                            dedup_key=f"incident:{updated_incident.id}:state:NEARBY",
+                            metadata={"ticket_id": updated_incident.ticket_id, "status": "NEARBY"},
+                        )
+                    elif target_status == "ON_SCENE":
+                        await notification_service.create_notification(
+                            db=db,
+                            recipient_id=updated_incident.reporter_id,
+                            recipient_role=UserRole.CITIZEN,
+                            type=NotificationType.RESPONDER_ON_SCENE,
+                            priority=NotificationPriority.URGENT,
+                            title="Rescue Team On Scene",
+                            message=f"{unit_name} has arrived on scene at your location.",
+                            incident_id=updated_incident.id,
+                            dedup_key=f"incident:{updated_incident.id}:state:ON_SCENE",
+                            metadata={
+                                "ticket_id": updated_incident.ticket_id,
+                                "status": "ON_SCENE",
+                            },
+                        )
+                    elif target_status == "AVAILABLE":  # marks incident as RESOLVED
+                        await notification_service.create_notification(
+                            db=db,
+                            recipient_id=updated_incident.reporter_id,
+                            recipient_role=UserRole.CITIZEN,
+                            type=NotificationType.INCIDENT_RESOLVED,
+                            priority=NotificationPriority.INFO,
+                            title="Emergency Mission Resolved",
+                            message=(
+                                f"Emergency #{updated_incident.ticket_id} has been "
+                                "marked resolved. Location secured."
+                            ),
+                            incident_id=updated_incident.id,
+                            dedup_key=f"incident:{updated_incident.id}:state:RESOLVED",
+                            metadata={
+                                "ticket_id": updated_incident.ticket_id,
+                                "status": "RESOLVED",
+                            },
+                        )
+                except Exception:
+                    pass
 
     await db.commit()
     updated_responder = await get_responder_by_id(db, responder_id)

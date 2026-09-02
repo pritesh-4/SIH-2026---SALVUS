@@ -19,6 +19,7 @@ from app.models import (
     AITriageAssessment,
     AssignmentResponse,
     IncidentResponse,
+    NotificationResponse,
     ResponderResponse,
     ShelterResponse,
 )
@@ -63,9 +64,13 @@ async def connect(sid: str, environ: dict, auth: dict | None = None):
         try:
             user = verify_access_token(token)
             await sio.save_session(sid, {"user": user.model_dump(), "authenticated": True})
+            # Enter private user-scoped room
+            await sio.enter_room(sid, f"user:{user.user_id}")
+            if user.is_authority:
+                await sio.enter_room(sid, "authorities")
             print(
                 f"[Socket.IO] Authenticated client connected: {sid} "
-                f"as {user.name} ({user.role.value})"
+                f"as {user.name} ({user.role.value}) -> room: user:{user.user_id}"
             )
             return
         except Exception as err:
@@ -164,6 +169,46 @@ async def join_room(sid: str, data: dict):
                     to=sid,
                 )
                 return
+
+    # 3. Protect 'user:{id}' private rooms
+    elif room.startswith("user:"):
+        target_user_id = room.split(":", 1)[1].strip()
+        if not user:
+            print(
+                f"[Socket.IO Security Alert] Blocked unauthenticated join to '{room}' "
+                f"from sid={sid}"
+            )
+            await sio.emit(
+                "error",
+                {
+                    "code": "UNAUTHORIZED",
+                    "message": (
+                        "Authentication required to subscribe to private notification inbox."
+                    ),
+                    "room": room,
+                },
+                to=sid,
+            )
+            return
+
+        if not user.is_authority and user.user_id != target_user_id:
+            print(
+                f"[Socket.IO Security Alert] User '{user.user_id}' "
+                f"attempted cross-user subscription to '{room}'"
+            )
+            await sio.emit(
+                "error",
+                {
+                    "code": "FORBIDDEN",
+                    "message": (
+                        "Access denied. You may only subscribe to your own "
+                        "private notification inbox."
+                    ),
+                    "room": room,
+                },
+                to=sid,
+            )
+            return
 
     # Authorized: Enter room and confirm
     await sio.enter_room(sid, room)
@@ -487,3 +532,41 @@ async def emit_hazard_alert_expired(alert_id: str) -> None:
     await sio.emit("hazard.alert_expired", payload)
     await sio.emit("hazard:alert_expired", payload)
     print(f"[Socket.IO] Emitted hazard.alert_expired → {alert_id}")
+
+
+# ---------------------------------------------------------------------------
+# Authoritative Notification Realtime Delivery
+# ---------------------------------------------------------------------------
+
+
+async def emit_notification_created(notification: NotificationResponse) -> None:
+    """Deliver a newly persisted notification to its authorized recipient room."""
+    payload = notification.model_dump()
+
+    if (
+        notification.recipient_role in ("AUTHORITY", "SYSTEM")
+        or notification.recipient_id == "authorities"
+    ):
+        await sio.emit("notification:new", payload, room="authorities")
+        if notification.recipient_id and notification.recipient_id != "authorities":
+            await sio.emit("notification:new", payload, room=f"user:{notification.recipient_id}")
+    else:
+        # User-scoped private delivery
+        await sio.emit("notification:new", payload, room=f"user:{notification.recipient_id}")
+
+    print(
+        f"[Socket.IO] Emitted notification:new → {notification.recipient_id} "
+        f"[{notification.type.value}] ({notification.priority.value})"
+    )
+
+
+async def emit_notification_read(notification_id: str, user_id: str) -> None:
+    """Broadcast read status update to sync user's active client tabs."""
+    payload = {"id": notification_id, "notification_id": notification_id, "user_id": user_id}
+    await sio.emit("notification:read", payload, room=f"user:{user_id}")
+
+
+async def emit_notifications_all_read(user_id: str) -> None:
+    """Broadcast all-read status update to sync user's active client tabs."""
+    payload = {"user_id": user_id}
+    await sio.emit("notification:all_read", payload, room=f"user:{user_id}")

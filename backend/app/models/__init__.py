@@ -31,6 +31,24 @@ from app.models.facility import (
 from app.models.facility import (
     SafePlaceTrustLevel as SafePlaceTrustLevel,
 )
+from app.models.notification import (
+    NotificationListResponse as NotificationListResponse,
+)
+from app.models.notification import (
+    NotificationMarkReadRequest as NotificationMarkReadRequest,
+)
+from app.models.notification import (
+    NotificationPriority as NotificationPriority,
+)
+from app.models.notification import (
+    NotificationResponse as NotificationResponse,
+)
+from app.models.notification import (
+    NotificationType as NotificationType,
+)
+from app.models.notification import (
+    NotificationUnreadCountResponse as NotificationUnreadCountResponse,
+)
 from app.models.profile import (
     BloodGroup as BloodGroup,
 )

@@ -4,6 +4,7 @@ import { DevDemoControls } from '../components/common/DevDemoControls'
 import { GlobalNotificationBanner } from '../components/common/GlobalNotificationBanner'
 import { AuthorityThemeToggle } from '../components/ui'
 import { useAuth } from '../hooks/useAuth'
+import { NotificationCenter } from '../components/notifications/NotificationCenter'
 
 export const AuthorityLayout = () => {
   const { user, logout } = useAuth()
@@ -58,6 +59,9 @@ export const AuthorityLayout = () => {
                 {currentTime} IST
               </span>
             </div>
+
+            {/* Operational Notification Center */}
+            <NotificationCenter align="right" />
 
             {/* Quiet Theme Toggle */}
             <AuthorityThemeToggle />
