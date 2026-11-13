@@ -913,11 +913,7 @@ For in-depth architectural and operational specifications, consult the [`docs/`]
 | Member             | Focus Area                                                   |
 | :----------------- | :----------------------------------------------------------- |
 | **Pritesh Jena**   | Lead Systems Architect, Full-Stack & AI Integration Engineer |
-| **Trupti**         | Emergency Systems & Product Engineering                      |
-| **Satya**          | Geospatial & Backend Infrastructure                          |
-| **Anushka**        | Frontend Architecture & UX Engineering                       |
-| **Sourajeet**      | Quality Assurance & Realtime Systems                         |
-| **Sanjhivvarshan** | Data Intelligence & Security Engineering                     |
+
 
 ---
 
