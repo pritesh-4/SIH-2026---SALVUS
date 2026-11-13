@@ -1,12 +1,14 @@
+import { ShieldCheck, AlertTriangle, AlertCircle, Zap, CloudRain } from 'lucide-react'
 import { Badge } from '../ui/Badge'
 
 /**
  * LocalStatusBanner Component
  *
  * Grounded situational verdict answering:
- * 1. Is anything dangerous?
- * 2. Does any hazard affect MY location?
- * 3. What should I do?
+ * 1. Is there an active threat in this sector?
+ * 2. What specific precautions are recommended?
+ *
+ * Built with quiet neutral surfaces, semantic clarity, and restrained hierarchy.
  */
 export const LocalStatusBanner = ({
   hazards = [],
@@ -17,7 +19,6 @@ export const LocalStatusBanner = ({
 }) => {
   const current = weather?.current
 
-  // If location is off, show overview guidance
   if (isLocationOff) {
     return null
   }
@@ -47,16 +48,16 @@ export const LocalStatusBanner = ({
   const isHighWind = (current?.wind_gusts || 0) >= 50.0 || (current?.wind_speed || 0) >= 35.0
 
   let level = 'NORMAL'
-  let title = 'Conditions look normal around you.'
+  let title = 'Conditions look normal in your sector'
   let description =
     'No active disaster alerts or severe meteorological threats detected in your sector.'
   let recommendation =
-    'Continue normal routines. Salvus continues monitoring active emergency feeds.'
+    'Continue normal routines. Salvus monitors active emergency feeds continuously.'
   let targetHazard = null
 
   if (criticalHazard) {
     level = 'CRITICAL'
-    title = criticalHazard.title || 'Immediate Threat in Your Sector'
+    title = criticalHazard.title || 'Immediate threat in your sector'
     description =
       criticalHazard.why_it_matters ||
       criticalHazard.description ||
@@ -66,7 +67,7 @@ export const LocalStatusBanner = ({
     targetHazard = criticalHazard
   } else if (warningHazard) {
     level = 'WARNING'
-    title = warningHazard.title || 'Hazard Warning in Your Sector'
+    title = warningHazard.title || 'Hazard warning in your sector'
     description =
       warningHazard.why_it_matters ||
       warningHazard.description ||
@@ -76,7 +77,7 @@ export const LocalStatusBanner = ({
     targetHazard = warningHazard
   } else if (watchHazard) {
     level = 'WATCH'
-    title = watchHazard.title || 'Hazard Watch Active'
+    title = watchHazard.title || 'Hazard watch active'
     description =
       watchHazard.why_it_matters ||
       watchHazard.description ||
@@ -86,113 +87,117 @@ export const LocalStatusBanner = ({
     targetHazard = watchHazard
   } else if (isThunderstorm) {
     level = 'WATCH'
-    title = 'Weather Watch: Thunderstorm Activity Possible'
+    title = 'Thunderstorm activity developing'
     description = 'Atmospheric conditions indicate developing thunderstorm activity in your region.'
     recommendation =
       'Avoid exposed outdoor areas, tall trees, and metal structures if lightning increases.'
   } else if (isHeavyRain) {
     level = 'WARNING'
-    title = 'Heavy Rain Advisory Active'
+    title = 'Heavy rainfall advisory'
     description =
       'High precipitation rate active near your coordinates with localized waterlogging risk.'
     recommendation =
       'Avoid low-lying roads and underpasses. Drive with low beams and reduced speed.'
   } else if (isExtremeHeat) {
     level = 'ADVISORY'
-    title = 'Elevated Heat Advisory'
+    title = 'Elevated heat advisory'
     description = `High ambient temperature of ${Math.round(current.temperature)}°C recorded.`
     recommendation =
       'Stay well-hydrated, wear light clothing, and avoid prolonged direct sun exposure.'
   } else if (isHighWind) {
     level = 'ADVISORY'
-    title = 'Brisk Gusty Winds Advisory'
+    title = 'Brisk gusty winds advisory'
     description = `Wind gusts up to ${Math.round(current.wind_gusts || current.wind_speed)} km/h recorded.`
     recommendation = 'Secure loose outdoor items and beware of falling tree branches.'
   } else if (isLightRain) {
     level = 'ADVISORY'
-    title = 'Light Rain Advisory'
+    title = 'Light rain advisory'
     description = `${current.condition || 'Rain'} is currently affecting your sector.`
     recommendation = 'Carry rain protection. Roadways and footpaths may be slippery.'
   }
 
-  // Visual styling maps
-  const styles = {
+  // Visual styling maps: Quiet neutral card with refined semantic border and badge
+  const configs = {
     CRITICAL: {
-      container: 'bg-rose-950/40 border-rose-500/50 text-rose-100',
       badge: 'critical',
-      badgeLabel: 'Critical Threat',
-      icon: '🚨',
-      buttonClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+      badgeLabel: 'Critical threat',
+      borderClass: 'border-l-4 border-l-salvus-critical',
+      Icon: AlertCircle,
+      iconColor: 'text-rose-400',
     },
     WARNING: {
-      container: 'bg-amber-950/40 border-amber-500/50 text-amber-100',
       badge: 'warning',
-      badgeLabel: 'Hazard Warning',
-      icon: '⚠️',
-      buttonClass: 'bg-amber-600 hover:bg-amber-700 text-white',
+      badgeLabel: 'Hazard warning',
+      borderClass: 'border-l-4 border-l-salvus-warning',
+      Icon: AlertTriangle,
+      iconColor: 'text-amber-400',
     },
     WATCH: {
-      container: 'bg-amber-950/25 border-amber-500/40 text-amber-200',
       badge: 'warning',
-      badgeLabel: 'Weather Watch',
-      icon: '⚡',
-      buttonClass:
-        'bg-salvus-surface border border-amber-500/50 text-amber-200 hover:bg-amber-950/50',
+      badgeLabel: 'Weather watch',
+      borderClass: 'border-l-4 border-l-amber-500/70',
+      Icon: Zap,
+      iconColor: 'text-amber-400',
     },
     ADVISORY: {
-      container: 'bg-salvus-info-bg/50 border-salvus-info-border text-salvus-text-primary',
       badge: 'info',
-      badgeLabel: 'Weather Advisory',
-      icon: '🌦️',
-      buttonClass: '',
+      badgeLabel: 'Weather advisory',
+      borderClass: 'border-l-4 border-l-salvus-info',
+      Icon: CloudRain,
+      iconColor: 'text-sky-400',
     },
     NORMAL: {
-      container: 'bg-salvus-safe-bg/40 border-salvus-safe-border text-salvus-text-primary',
       badge: 'safe',
-      badgeLabel: 'Normal Conditions',
-      icon: '🛡️',
-      buttonClass: '',
+      badgeLabel: 'Normal conditions',
+      borderClass: 'border-l-4 border-l-salvus-safe',
+      Icon: ShieldCheck,
+      iconColor: 'text-emerald-400',
     },
   }
 
-  const activeStyle = styles[level] || styles.NORMAL
+  const currentConfig = configs[level] || configs.NORMAL
+  const IconComponent = currentConfig.Icon
 
   return (
     <section
-      aria-label="Current Local Status"
-      className={`mb-6 p-4 sm:p-5 rounded-2xl border ${activeStyle.container} shadow-sm transition-all`}
+      aria-label="Current local status"
+      className={`mb-6 p-5 rounded-2xl bg-salvus-surface border border-salvus-border ${currentConfig.borderClass}`}
     >
       <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
         <div className="flex items-start gap-3.5">
-          <span className="text-2xl sm:text-3xl shrink-0 mt-0.5" aria-hidden="true">
-            {activeStyle.icon}
-          </span>
+          <div className="p-2 rounded-xl bg-salvus-surface-elevated border border-salvus-border/80 shrink-0 mt-0.5">
+            <IconComponent
+              size={20}
+              strokeWidth={1.5}
+              className={currentConfig.iconColor}
+              aria-hidden="true"
+            />
+          </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 mb-1 flex-wrap">
-              <Badge variant={activeStyle.badge} dot={true}>
-                {activeStyle.badgeLabel}
+            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+              <Badge variant={currentConfig.badge} dot={true}>
+                {currentConfig.badgeLabel}
               </Badge>
               {areaSafety?.level === 'SAFE' && level === 'NORMAL' && (
-                <span className="text-[11px] font-semibold text-salvus-safe">
-                  ✓ Area Safety Engine Verified
+                <span className="text-xs text-salvus-text-muted flex items-center gap-1">
+                  <span>·</span>
+                  <span>Area safety verified</span>
                 </span>
               )}
             </div>
 
-            <h2 className="text-base sm:text-lg font-bold text-salvus-text-primary tracking-tight">
-              {title}
-            </h2>
+            <h2 className="text-base font-semibold text-salvus-text-primary">{title}</h2>
 
             <p className="text-xs sm:text-sm text-salvus-text-secondary mt-1 leading-relaxed max-w-2xl">
               {description}
             </p>
 
             {/* Actionable Guidance Box */}
-            <div className="mt-3 p-3 rounded-xl bg-salvus-surface/60 border border-salvus-border/60 text-xs">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-salvus-text-muted block mb-0.5">
-                Recommended Action
+            <div className="mt-3 p-3.5 rounded-xl bg-salvus-surface-elevated/70 border border-salvus-border/80 text-xs">
+              <span className="text-xs font-medium text-salvus-text-muted block mb-1">
+                Recommended action
               </span>
-              <p className="font-medium text-salvus-text-primary leading-relaxed">
+              <p className="text-xs text-salvus-text-primary leading-relaxed font-medium">
                 {recommendation}
               </p>
             </div>
@@ -204,9 +209,9 @@ export const LocalStatusBanner = ({
             <button
               type="button"
               onClick={() => onOpenAlertDetail(targetHazard)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs ${activeStyle.buttonClass}`}
+              className="h-9 px-4 rounded-lg bg-salvus-surface-elevated hover:bg-salvus-surface-hover border border-salvus-border text-xs font-medium text-salvus-text-primary transition-colors cursor-pointer"
             >
-              View Full Advisory →
+              View full advisory
             </button>
           </div>
         )}

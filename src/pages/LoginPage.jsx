@@ -94,11 +94,17 @@ export const LoginPage = () => {
       }
 
       setIsSubmitting(true)
-      const result = await login(trimmedEmail, passwordToSubmit)
-      setIsSubmitting(false)
-
-      if (!result.success) {
-        setLocalError(result.error || 'Email or password is incorrect.')
+      try {
+        const result = await login(trimmedEmail, passwordToSubmit)
+        if (!result.success) {
+          setLocalError(result.error || 'Unable to sign in. Please verify your credentials.')
+        }
+      } catch (err) {
+        setLocalError(
+          err?.message || 'An unexpected error occurred during login. Please try again.'
+        )
+      } finally {
+        setIsSubmitting(false)
       }
     },
     [login]

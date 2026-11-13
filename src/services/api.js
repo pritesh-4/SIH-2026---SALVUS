@@ -1,7 +1,82 @@
 import axios from 'axios'
 
-const API_BASE_URL =
-  (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL) || ''
+export const DEFAULT_PRODUCTION_API_URL = 'https://salvus-backend.onrender.com'
+
+/**
+ * Check whether a response payload is HTML (e.g. from a static SPA rewrite like index.html).
+ */
+export const isHtmlPayload = (data, contentType = '') => {
+  if (typeof contentType === 'string' && contentType.toLowerCase().includes('text/html')) {
+    return true
+  }
+  if (typeof data === 'string') {
+    const trimmed = data.trim().toLowerCase()
+    return (
+      trimmed.startsWith('<!doctype html') ||
+      trimmed.startsWith('<html') ||
+      trimmed.includes('<div id="root">')
+    )
+  }
+  return false
+}
+
+/**
+ * Resolve the backend API base URL with strict validation and sanitization.
+ *
+ * Guarantees:
+ * - Production never silently falls back to empty string, avoiding static rewrite loops to index.html.
+ * - Detects internal Render hostnames like 'salvus-backend' and falls back to public HTTPS URL.
+ * - Strips trailing slashes to ensure predictable route concatenation.
+ */
+export const resolveApiBaseUrl = (rawUrl, isProd = false) => {
+  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : ''
+
+  if (trimmed) {
+    // Detect internal Render or container hostnames without protocol or domain (e.g. "salvus-backend" or "salvus-backend:10000")
+    if (
+      trimmed === 'salvus-backend' ||
+      trimmed.startsWith('salvus-backend:') ||
+      (!trimmed.includes('.') &&
+        !trimmed.startsWith('http://localhost') &&
+        !trimmed.startsWith('http://127.0.0.1'))
+    ) {
+      console.warn(
+        `[Salvus API] Internal or non-routable API hostname detected ("${trimmed}"). Using public production URL: ${DEFAULT_PRODUCTION_API_URL}`
+      )
+      return DEFAULT_PRODUCTION_API_URL
+    }
+
+    // Ensure protocol is present if a domain was provided without one
+    let normalized = trimmed
+    if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {
+      normalized = `https://${normalized}`
+    }
+
+    return normalized.replace(/\/+$/, '')
+  }
+
+  // Missing or empty in production: must use public backend URL
+  if (isProd) {
+    return DEFAULT_PRODUCTION_API_URL
+  }
+
+  // In local development or node test environment
+  return 'http://localhost:8000'
+}
+
+const rawEnvApiUrl =
+  (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL) ||
+  (typeof globalThis !== 'undefined' &&
+    globalThis.process?.env &&
+    globalThis.process.env.VITE_API_URL) ||
+  ''
+
+const isProductionEnv = Boolean(
+  (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.PROD) ||
+  (typeof globalThis !== 'undefined' && globalThis.process?.env?.NODE_ENV === 'production')
+)
+
+export const API_BASE_URL = resolveApiBaseUrl(rawEnvApiUrl, isProductionEnv)
 
 let currentAuthToken =
   typeof window !== 'undefined' ? localStorage.getItem('salvus_auth_token') || null : null
@@ -58,10 +133,28 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 )
 
-// Response interceptor: handle 401 Unauthorized centrally
+// Response interceptor: detect HTML responses from frontend rewrites & handle 401 Unauthorized centrally
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const contentType = response.headers?.['content-type'] || ''
+    if (isHtmlPayload(response.data, contentType)) {
+      const err = new Error(
+        'Backend API returned an HTML document instead of JSON. Check VITE_API_URL configuration.'
+      )
+      err.code = 'ERR_INVALID_API_RESPONSE'
+      err.isHtmlResponse = true
+      err.response = response
+      return Promise.reject(err)
+    }
+    return response
+  },
   (error) => {
+    const contentType = error.response?.headers?.['content-type'] || ''
+    if (isHtmlPayload(error.response?.data, contentType)) {
+      error.isHtmlResponse = true
+      error.code = 'ERR_INVALID_API_RESPONSE'
+    }
+
     if (
       error.response?.status === 401 &&
       typeof window !== 'undefined' &&
@@ -83,6 +176,17 @@ export const normalizeApiError = (error, fallbackMessage = 'Operation failed') =
   const backendDetail = error?.response?.data?.detail
   const requestId =
     error?.response?.data?.request_id || error?.response?.headers?.['x-request-id'] || null
+
+  if (error?.isHtmlResponse || error?.code === 'ERR_INVALID_API_RESPONSE') {
+    return {
+      code: 'CONFIG_ERROR',
+      message:
+        'Backend API is unreachable or returned HTML instead of JSON. Verify VITE_API_URL configuration.',
+      retryable: true,
+      status: status || 500,
+      requestId,
+    }
+  }
 
   let code =
     backendError?.code ||

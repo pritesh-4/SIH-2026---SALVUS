@@ -910,10 +910,9 @@ For in-depth architectural and operational specifications, consult the [`docs/`]
 
 ## Team
 
-| Member             | Focus Area                                                   |
-| :----------------- | :----------------------------------------------------------- |
-| **Pritesh Jena**   | Lead Systems Architect, Full-Stack & AI Integration Engineer |
-
+| Member           | Focus Area                                                   |
+| :--------------- | :----------------------------------------------------------- |
+| **Pritesh Jena** | Lead Systems Architect, Full-Stack & AI Integration Engineer |
 
 ---
 

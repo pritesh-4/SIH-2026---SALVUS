@@ -325,3 +325,68 @@ async def test_login_response_does_not_expose_password_hash(auth_client: AsyncCl
     # Check all levels of the response
     assert "password_hash" not in str(data)
     assert "password" not in data.get("user", {})
+
+
+@pytest.mark.asyncio
+async def test_login_response_contract_matches_specification(auth_client: AsyncClient):
+    """Login response satisfies frontend contract with id, email, full_name, role."""
+    response = await auth_client.post(
+        "/api/auth/login",
+        json={"email": "authority@salvus.demo", "password": "Salvus@Authority2026"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data.get("access_token"), str) and len(data["access_token"]) > 20
+    assert data.get("token_type") == "bearer"
+    assert isinstance(data.get("expires_in"), int) and data["expires_in"] > 0
+
+    user = data.get("user")
+    assert isinstance(user, dict)
+    assert user.get("id") == "user-authority-demo"
+    assert user.get("email") == "authority@salvus.demo"
+    assert user.get("full_name") == "Duty Dispatcher"
+    assert user.get("role") == "AUTHORITY"
+
+
+@pytest.mark.asyncio
+async def test_seed_auth_users_repairs_stale_or_inactive_demo_account(test_db):
+    """seed_auth_users heals stale password hashes and inactive flags on demo accounts."""
+    from app.db.seed import seed_auth_users
+
+    # Corrupt demo account: set inactive and corrupt password hash
+    await test_db.execute(
+        "UPDATE users SET is_active = 0, password_hash = 'stale_corrupt_hash' "
+        "WHERE email = 'citizen@salvus.demo'"
+    )
+    # Insert a genuine registered non-demo user
+    await test_db.execute(
+        """
+        INSERT OR IGNORE INTO users (
+            id, email, password_hash, full_name, role, is_active, created_at, updated_at
+        )
+        VALUES (
+            'genuine-user-1', 'doctor@hospital.org', 'genuine_hash_123',
+            'Dr. Sen', 'CITIZEN', 1, '2026-01-01', '2026-01-01'
+        )
+        """
+    )
+    await test_db.commit()
+
+    # Run seed_auth_users
+    await seed_auth_users(test_db)
+
+    # Verify citizen@salvus.demo is healed (active and verifies with demo password)
+    cursor = await test_db.execute(
+        "SELECT password_hash, is_active FROM users WHERE email = 'citizen@salvus.demo'"
+    )
+    row = await cursor.fetchone()
+    assert row["is_active"] == 1
+    assert verify_password("Salvus@Citizen2026", row["password_hash"]) is True
+
+    # Verify genuine registered non-demo user is completely untouched
+    cursor = await test_db.execute(
+        "SELECT password_hash, is_active FROM users WHERE email = 'doctor@hospital.org'"
+    )
+    genuine_row = await cursor.fetchone()
+    assert genuine_row["password_hash"] == "genuine_hash_123"
+    assert genuine_row["is_active"] == 1

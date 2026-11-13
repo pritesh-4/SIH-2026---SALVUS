@@ -21,7 +21,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { loginUser, fetchCurrentUser, logoutUser } from '../services/authService'
+import { loginUser, fetchCurrentUser, logoutUser, parseJwtPayload } from '../services/authService'
 import { getAuthToken } from '../services/api'
 import { cleanupSocketOnLogout } from '../lib/realtime/socket'
 import { AuthContext, AUTH_STATE } from './authContextDef'
@@ -51,6 +51,20 @@ export const AuthProvider = ({ children }) => {
         return
       }
 
+      // Check client-side expiry first
+      const tokenPayload = parseJwtPayload(token)
+      const isExpired = Boolean(tokenPayload?.exp && tokenPayload.exp * 1000 < Date.now())
+
+      if (isExpired) {
+        cleanupSocketOnLogout()
+        logoutUser()
+        if (!isCancelled) {
+          setUser(null)
+          setAuthState(AUTH_STATE.UNAUTHENTICATED)
+        }
+        return
+      }
+
       try {
         // Authoritatively verify token and reconstruct user identity from server
         const result = await fetchCurrentUser()
@@ -64,19 +78,45 @@ export const AuthProvider = ({ children }) => {
             role: result.data.user.role,
           })
           setAuthState(AUTH_STATE.AUTHENTICATED)
-        } else {
-          // Token is invalid, expired, or malformed
+        } else if (
+          result.error?.status === 401 ||
+          result.error?.status === 403 ||
+          result.error?.code === 'UNAUTHORIZED'
+        ) {
+          // Only clear invalid or expired token when the server actually establishes that it is unauthorized
           cleanupSocketOnLogout()
           logoutUser()
           setUser(null)
           setAuthState(AUTH_STATE.UNAUTHENTICATED)
+        } else {
+          // Temporary backend / network failure during /api/auth/me:
+          // Do NOT destroy potentially valid session on transient server errors!
+          if (tokenPayload && tokenPayload.sub && tokenPayload.role) {
+            setUser({
+              id: tokenPayload.sub,
+              email: tokenPayload.email || '',
+              name: tokenPayload.name || tokenPayload.role,
+              role: tokenPayload.role,
+            })
+            setAuthState(AUTH_STATE.AUTHENTICATED)
+          } else {
+            setAuthState(AUTH_STATE.UNAUTHENTICATED)
+          }
         }
       } catch {
         if (!isCancelled) {
-          cleanupSocketOnLogout()
-          logoutUser()
-          setUser(null)
-          setAuthState(AUTH_STATE.UNAUTHENTICATED)
+          // Retain session if token payload is unexpired and valid
+          if (tokenPayload && tokenPayload.sub && tokenPayload.role && !isExpired) {
+            setUser({
+              id: tokenPayload.sub,
+              email: tokenPayload.email || '',
+              name: tokenPayload.name || tokenPayload.role,
+              role: tokenPayload.role,
+            })
+            setAuthState(AUTH_STATE.AUTHENTICATED)
+          } else {
+            setAuthState(AUTH_STATE.UNAUTHENTICATED)
+          }
         }
       }
     }
@@ -117,7 +157,7 @@ export const AuthProvider = ({ children }) => {
         const authenticatedUser = {
           id: result.data.user.id,
           email: result.data.user.email,
-          name: result.data.user.full_name,
+          name: result.data.user.full_name || result.data.user.name,
           role: result.data.user.role,
         }
 
@@ -148,9 +188,9 @@ export const AuthProvider = ({ children }) => {
       }
 
       setAuthState(AUTH_STATE.AUTHENTICATION_ERROR)
-      const errorMessage = result.error?.message || 'Invalid email or password.'
+      const errorMessage = result.error?.message || 'Salvus is temporarily unable to sign you in.'
       setError(errorMessage)
-      return { success: false, error: errorMessage }
+      return { success: false, error: errorMessage, code: result.error?.code }
     },
     [navigate, location]
   )

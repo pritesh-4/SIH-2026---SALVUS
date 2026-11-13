@@ -4,7 +4,12 @@ import json
 import uuid
 from datetime import UTC, datetime
 
-from app.auth.password import hash_password
+from app.auth.password import hash_password, verify_password
+
+DEMO_USER_CREDENTIALS = {
+    "citizen@salvus.demo": "Salvus@Citizen2026",
+    "authority@salvus.demo": "Salvus@Authority2026",
+}
 
 SEED_INCIDENTS = [
     {
@@ -345,9 +350,32 @@ async def seed_auth_users(db) -> dict:
 
     # 2. Seed Demo Users (Authentication Foundation)
     for usr in SEED_DEMO_USERS:
-        cursor = await db.execute("SELECT id FROM users WHERE email = ?", (usr["email"],))
+        cursor = await db.execute(
+            "SELECT id, email, password_hash, is_active, role, full_name "
+            "FROM users WHERE email = ?",
+            (usr["email"],),
+        )
         existing = await cursor.fetchone()
         if existing:
+            # Verify demo account is active and has valid bcrypt hash matching credentials
+            expected_pw = DEMO_USER_CREDENTIALS.get(usr["email"])
+            pw_matches = False
+            if expected_pw and existing["password_hash"]:
+                try:
+                    pw_matches = verify_password(expected_pw, existing["password_hash"])
+                except Exception:
+                    pw_matches = False
+
+            if not existing["is_active"] or not pw_matches:
+                fresh_hash = hash_password(expected_pw) if expected_pw else usr["password_hash"]
+                await db.execute(
+                    """
+                    UPDATE users
+                    SET password_hash = ?, is_active = 1, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (fresh_hash, now, existing["id"]),
+                )
             continue
 
         await db.execute(

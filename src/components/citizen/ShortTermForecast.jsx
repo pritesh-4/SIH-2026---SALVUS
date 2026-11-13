@@ -1,12 +1,14 @@
-import { getWeatherIcon, deriveStormRiskAssessment } from '../../lib/weather'
+import { CloudLightning, Droplets, Zap, Info, Loader2 } from 'lucide-react'
+import { deriveStormRiskAssessment } from '../../lib/weather'
 import { Badge } from '../ui/Badge'
+import { WeatherIcon } from '../ui/WeatherIcon'
 import { formatRelativeFreshness } from '../../services/locationIntelligenceService'
 
 /**
  * ShortTermForecast Component
  *
- * Compact near-term forecast strip displaying the next few hours of environmental changes.
- * Answers: "What is about to happen?"
+ * Near-term meteorological timeline displaying hourly condition forecasts.
+ * Engineered for fast, calm reading: tabular figures, quiet cards, and no emoji decoration.
  */
 export const ShortTermForecast = ({
   hourly = [],
@@ -18,12 +20,12 @@ export const ShortTermForecast = ({
   if (isLoading && hourly.length === 0) {
     return (
       <section
-        aria-label="Near-Term Environmental Forecast"
-        className="mb-6 rounded-2xl bg-salvus-surface border border-salvus-border p-4 sm:p-5 shadow-xs"
+        aria-label="Near-term environmental forecast"
+        className="mb-6 rounded-2xl bg-salvus-surface border border-salvus-border p-5"
       >
-        <div className="flex items-center justify-center gap-2.5 py-4 text-xs text-salvus-text-secondary">
-          <span className="h-3 w-3 rounded-full bg-salvus-info animate-ping" />
-          <span>Reading hourly meteorological telemetry...</span>
+        <div className="flex items-center justify-center gap-2 py-4 text-xs text-salvus-text-secondary">
+          <Loader2 size={16} strokeWidth={1.5} className="animate-spin text-salvus-text-muted" />
+          <span>Reading hourly meteorological telemetry…</span>
         </div>
       </section>
     )
@@ -35,43 +37,41 @@ export const ShortTermForecast = ({
 
   const stormAssessment = deriveStormRiskAssessment(hourly, current)
 
-  // Derive intelligent forecast insight
   const rainHours = hourly.filter(
     (h) => h.precipitation_probability >= 50 || h.precipitation >= 1.0
   )
   const highWindHours = hourly.filter((h) => h.wind_speed >= 35)
 
-  let insightText = 'Clear conditions expected over the coming hours.'
-  let insightVariant = 'neutral'
+  let insightText = 'Clear atmospheric conditions expected over the coming hours.'
 
   if (stormAssessment) {
     insightText = `Thunderstorm activity expected (${stormAssessment.expectedWindow}). Avoid exposed outdoor areas.`
-    insightVariant = 'warning'
   } else if (rainHours.length > 0) {
-    insightText = `Rain likely around ${rainHours[0].time} (${rainHours[0].precipitation_probability}% chance). Carry rain protection.`
-    insightVariant = 'info'
+    insightText = `Rain likely around ${rainHours[0].time} (${rainHours[0].precipitation_probability}% probability). Carry rain protection.`
   } else if (highWindHours.length > 0) {
     insightText = `Brisk winds gusting around ${highWindHours[0].time}. Secure loose outdoor objects.`
-    insightVariant = 'warning'
   } else if (current?.summary) {
     insightText = current.summary
   }
 
   return (
     <section
-      aria-label="Near-Term Environmental Forecast"
-      className="mb-6 rounded-2xl bg-salvus-surface border border-salvus-border p-4 sm:p-5 shadow-xs transition-all"
+      aria-label="Near-term environmental forecast"
+      className="mb-6 rounded-2xl bg-salvus-surface border border-salvus-border p-5"
     >
-      {/* 1. Structured Thunderstorm / Severe Risk Assessment Panel (If Active) */}
+      {/* 1. Storm Risk Assessment (If Active) */}
       {stormAssessment && (
-        <div className="mb-4 rounded-xl border border-amber-500/40 bg-gradient-to-r from-amber-950/40 via-amber-950/20 to-salvus-surface p-4 shadow-xs">
+        <div className="mb-4 rounded-xl border border-salvus-border bg-salvus-surface-elevated/70 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2">
-              <span className="text-xl" aria-hidden="true">
-                ⛈️
-              </span>
-              <h3 className="text-xs sm:text-sm font-bold text-amber-200 uppercase tracking-wider">
-                Thunderstorm Risk Assessment
+              <CloudLightning
+                size={18}
+                strokeWidth={1.5}
+                className="text-amber-400"
+                aria-hidden="true"
+              />
+              <h3 className="text-xs font-semibold text-salvus-text-primary">
+                Thunderstorm risk assessment
               </h3>
             </div>
             <Badge
@@ -79,123 +79,107 @@ export const ShortTermForecast = ({
               size="sm"
               dot={true}
             >
-              {stormAssessment.riskLevel} Risk ({stormAssessment.maxProb}% prob)
+              {stormAssessment.riskLevel === 'HIGH' ? 'High risk' : 'Elevated risk'} (
+              {stormAssessment.maxProb}%)
             </Badge>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs mb-3">
-            <div className="bg-salvus-surface/80 border border-amber-500/20 rounded-lg p-2.5">
-              <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider block mb-0.5">
-                Expected Window
-              </span>
-              <span className="font-semibold text-salvus-text-primary">
+            <div className="bg-salvus-surface border border-salvus-border rounded-lg p-2.5">
+              <span className="text-xs text-salvus-text-muted block mb-0.5">Expected window</span>
+              <span className="font-mono text-salvus-text-primary tabular-nums font-medium">
                 {stormAssessment.expectedWindow}
               </span>
             </div>
 
-            <div className="bg-salvus-surface/80 border border-amber-500/20 rounded-lg p-2.5">
-              <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider block mb-0.5">
-                Precipitation
-              </span>
-              <span className="font-semibold text-salvus-text-primary">
+            <div className="bg-salvus-surface border border-salvus-border rounded-lg p-2.5">
+              <span className="text-xs text-salvus-text-muted block mb-0.5">Precipitation</span>
+              <span className="font-mono text-salvus-text-primary tabular-nums font-medium">
                 {stormAssessment.maxPrecip > 0 ? `${stormAssessment.maxPrecip} mm` : 'Variable'}
               </span>
             </div>
 
-            <div className="bg-salvus-surface/80 border border-amber-500/20 rounded-lg p-2.5">
-              <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider block mb-0.5">
-                Peak Winds
-              </span>
-              <span className="font-semibold text-salvus-text-primary">
+            <div className="bg-salvus-surface border border-salvus-border rounded-lg p-2.5">
+              <span className="text-xs text-salvus-text-muted block mb-0.5">Peak winds</span>
+              <span className="font-mono text-salvus-text-primary tabular-nums font-medium">
                 {Math.round(stormAssessment.maxWind)} km/h
               </span>
             </div>
 
-            <div className="bg-salvus-surface/80 border border-amber-500/20 rounded-lg p-2.5">
-              <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider block mb-0.5">
-                Data Source
-              </span>
-              <span className="font-semibold text-salvus-text-primary truncate block">
+            <div className="bg-salvus-surface border border-salvus-border rounded-lg p-2.5">
+              <span className="text-xs text-salvus-text-muted block mb-0.5">Telemetry feed</span>
+              <span className="font-mono text-salvus-text-primary block truncate font-medium">
                 Open-Meteo
               </span>
             </div>
           </div>
 
-          <p className="text-xs text-amber-100/90 font-medium leading-relaxed bg-amber-950/30 border border-amber-500/30 rounded-lg p-2.5">
-            👉 <strong>Guidance:</strong> {stormAssessment.recommendedAction}
-          </p>
+          <div className="text-xs text-salvus-text-secondary leading-relaxed bg-salvus-surface border border-salvus-border rounded-lg p-3">
+            <span className="font-medium text-salvus-text-primary">Guidance: </span>
+            {stormAssessment.recommendedAction}
+          </div>
         </div>
       )}
 
-      {/* 2. Standard Forecast Header */}
+      {/* 2. Forecast Section Header */}
       <div className="flex items-center justify-between gap-3 mb-3">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-salvus-text-muted">
-            Next Few Hours
-          </span>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="font-medium text-salvus-text-primary">Next few hours</span>
           <span className="h-1 w-1 rounded-full bg-salvus-border-strong" />
-          <span className="text-xs text-salvus-text-secondary font-semibold">
-            Short-Term Forecast
-          </span>
+          <span className="text-salvus-text-muted">Short-term forecast</span>
         </div>
-        <span className="text-[11px] text-salvus-text-muted hidden sm:inline">
-          {observedAt ? formatRelativeFreshness(observedAt, 'Hourly feed') : 'Open-Meteo Telemetry'}
+        <span className="text-xs text-salvus-text-muted font-mono hidden sm:inline tabular-nums">
+          {observedAt ? formatRelativeFreshness(observedAt, 'Hourly feed') : 'Open-Meteo telemetry'}
         </span>
       </div>
 
-      {/* 3. Hourly Timeline Cards: Responsive Horizontal Scroll */}
+      {/* 3. Hourly Timeline Cards */}
       <div className="flex items-stretch gap-2.5 sm:gap-3 overflow-x-auto pb-2 pt-1 no-scrollbar">
         {hourly.slice(0, 7).map((item, idx) => {
           const isStorm =
             (item.condition || '').toLowerCase().includes('thunder') ||
             [95, 96, 99].includes(item.weather_code)
-          const isHighRain =
-            !isStorm && (item.precipitation_probability >= 60 || item.precipitation >= 2.0)
-          const isModerateRain = !isStorm && item.precipitation_probability >= 30 && !isHighRain
           return (
             <div
               key={item.time_iso || idx}
-              className={`min-w-[100px] sm:min-w-[115px] p-3 rounded-xl border flex flex-col items-center justify-between text-center transition-all ${
-                isStorm
-                  ? 'bg-amber-950/30 border-amber-500/40 text-salvus-text-primary'
-                  : isHighRain
-                    ? 'bg-salvus-info-bg/40 border-salvus-info-border text-salvus-text-primary'
-                    : 'bg-salvus-surface-elevated border-salvus-border/90 text-salvus-text-primary'
-              }`}
+              className="min-w-[104px] sm:min-w-[116px] p-3 rounded-xl bg-salvus-surface-elevated/50 border border-salvus-border flex flex-col items-center justify-between text-center"
             >
-              <span className="text-xs font-bold text-salvus-text-secondary">{item.time}</span>
-
-              <span className="text-2xl my-1.5" aria-hidden="true">
-                {getWeatherIcon(item.condition, item.weather_code, 1)}
+              <span className="text-xs font-mono text-salvus-text-muted tabular-nums">
+                {item.time}
               </span>
 
+              <div className="my-2 p-1.5 rounded-lg bg-salvus-surface border border-salvus-border/60">
+                <WeatherIcon
+                  condition={item.condition}
+                  weatherCode={item.weather_code}
+                  isDay={1}
+                  size={18}
+                />
+              </div>
+
               <div className="w-full">
-                <span className="text-xs font-extrabold block">
-                  {Math.round(item.temperature)}°C
+                <span className="text-sm font-medium font-mono text-salvus-text-primary tabular-nums block">
+                  {Math.round(item.temperature)}°
                 </span>
                 <span
-                  className="text-[10px] text-salvus-text-muted truncate block max-w-[90px] mx-auto mt-0.5"
+                  className="text-xs text-salvus-text-muted truncate block max-w-[92px] mx-auto mt-0.5"
                   title={item.condition}
                 >
                   {item.condition}
                 </span>
 
                 {/* Rain/Storm probability tag */}
-                <div className="mt-1.5 pt-1.5 border-t border-salvus-border/60 flex items-center justify-center gap-1 text-[10px]">
-                  <span>{isStorm ? '⚡' : '💧'}</span>
-                  <span
-                    className={`font-bold ${
-                      isStorm
-                        ? 'text-amber-300'
-                        : isHighRain
-                          ? 'text-salvus-info'
-                          : isModerateRain
-                            ? 'text-sky-300'
-                            : 'text-salvus-text-muted'
-                    }`}
-                  >
-                    {item.precipitation_probability}%
-                  </span>
+                <div className="mt-2 pt-2 border-t border-salvus-border flex items-center justify-center gap-1.5 text-xs text-salvus-text-muted font-mono tabular-nums">
+                  {isStorm ? (
+                    <Zap size={12} strokeWidth={1.5} className="text-amber-400 shrink-0" />
+                  ) : (
+                    <Droplets
+                      size={12}
+                      strokeWidth={1.5}
+                      className="text-salvus-text-muted shrink-0"
+                    />
+                  )}
+                  <span>{item.precipitation_probability}%</span>
                 </div>
               </div>
             </div>
@@ -205,19 +189,9 @@ export const ShortTermForecast = ({
 
       {/* 4. Grounded Situational Insight */}
       {!stormAssessment && (
-        <div
-          className={`mt-3 p-3 rounded-xl text-xs flex items-center gap-2.5 ${
-            insightVariant === 'warning'
-              ? 'bg-amber-950/30 border border-amber-500/30 text-amber-200'
-              : insightVariant === 'info'
-                ? 'bg-salvus-info-bg/40 border border-salvus-info-border text-salvus-info-text'
-                : 'bg-salvus-muted/30 border border-salvus-border text-salvus-text-secondary'
-          }`}
-        >
-          <span className="text-sm shrink-0">
-            {insightVariant === 'warning' ? '⚠️' : insightVariant === 'info' ? 'ℹ️' : '💡'}
-          </span>
-          <span className="font-medium leading-relaxed">{insightText}</span>
+        <div className="mt-3 p-3 rounded-xl bg-salvus-surface-elevated/40 border border-salvus-border text-xs flex items-center gap-2.5 text-salvus-text-secondary">
+          <Info size={15} strokeWidth={1.5} className="text-salvus-text-muted shrink-0" />
+          <span className="leading-relaxed">{insightText}</span>
         </div>
       )}
     </section>

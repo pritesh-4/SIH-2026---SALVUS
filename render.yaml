@@ -61,9 +61,9 @@ services:
         fromService:
           type: web
           name: salvus-backend
-          property: host
+          envVarKey: RENDER_EXTERNAL_URL
       - key: VITE_WS_URL
         fromService:
           type: web
           name: salvus-backend
-          property: host
+          envVarKey: RENDER_EXTERNAL_URL
