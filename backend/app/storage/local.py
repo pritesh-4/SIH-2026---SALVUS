@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 
 from app.storage.base import ObjectStorageProvider, StorageUploadResult
 from app.storage.validation import validate_image_file
+
+logger = logging.getLogger("salvus.storage")
 
 DEFAULT_LOCAL_STORAGE_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data", "uploads"
@@ -76,7 +79,8 @@ class LocalStorageProvider(ObjectStorageProvider):
             if os.path.exists(target_path):
                 os.remove(target_path)
             return True
-        except Exception:
+        except (OSError, ValueError):
+            logger.exception("Stored file %s was not deleted", storage_key)
             return False
 
     async def get_access_url(self, storage_key: str) -> str:

@@ -9,7 +9,7 @@ Endpoints:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 
 from app.auth.dependencies import get_current_user
 from app.auth.jwt_handler import AuthenticatedUser
@@ -134,10 +134,7 @@ async def list_notification_deliveries(
             )
             inc_row = await cursor_inc.fetchone()
             if not inc_row or inc_row["reporter_id"] != user.user_id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail={"success": False, "error": "Access denied to incident deliveries."},
-                )
+                raise api_error(403, "FORBIDDEN", "Access denied. This incident is not yours.")
             cursor = await db.execute(
                 "SELECT * FROM notification_deliveries "
                 "WHERE incident_id = ? ORDER BY created_at DESC",

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -27,7 +28,11 @@ from app.models import (
 
 logger = logging.getLogger("salvus.adapters.imd")
 
-IMD_MAUSAM_API_URL = "https://mausam.imd.gov.in/api/warnings_district.json"
+# This address stopped working (404) and IMD publishes no open replacement. Its warnings also
+# reach us through SACHET; set IMD_API_URL if you are given access to a direct feed.
+IMD_MAUSAM_API_URL = (
+    os.getenv("IMD_API_URL") or "https://mausam.imd.gov.in/api/warnings_district.json"
+)
 DEFAULT_TIMEOUT_SECONDS = 4.0
 
 
@@ -75,8 +80,7 @@ class IMDAdapter(BaseAlertAdapter):
 
         # Check in-memory freshness
         if (
-            self._cached_alerts
-            and self._last_fetch_time
+            self._last_fetch_time
             and (now - self._last_fetch_time).total_seconds() < self.cache_ttl_seconds
         ):
             return self._cached_alerts, AlertProvenance.CACHED
@@ -134,6 +138,8 @@ class IMDAdapter(BaseAlertAdapter):
                     f"IMD API attempt {attempt + 1} returned HTTP {response.status_code}"
                 )
                 last_error = f"HTTP {response.status_code}"
+                if response.status_code < 500:
+                    break  # The same request will fail again
 
             except Exception as e:
                 last_error = str(e)

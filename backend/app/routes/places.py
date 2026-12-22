@@ -13,6 +13,7 @@ Endpoints:
 
 from __future__ import annotations
 
+import logging
 import math
 from datetime import UTC, datetime
 
@@ -29,6 +30,8 @@ from app.models import (
     PlacesResponse,
 )
 from app.services import places_service
+
+logger = logging.getLogger("salvus.places")
 
 router = APIRouter(tags=["places"])
 
@@ -115,6 +118,7 @@ async def get_nearby_places_endpoint(
             fetched_at=now_iso,
         )
     except Exception:
+        logger.exception("Nearby places search failed")
         # Graceful degradation on unexpected provider failure so citizen UI never crashes
         return PlacesResponse(
             success=True,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import time
 from urllib.parse import urlparse
@@ -11,6 +12,8 @@ import httpx
 
 from app.storage.base import ObjectStorageProvider, StorageUploadResult
 from app.storage.validation import validate_image_file
+
+logger = logging.getLogger("salvus.storage")
 
 
 class CloudinaryStorageProvider(ObjectStorageProvider):
@@ -35,8 +38,8 @@ class CloudinaryStorageProvider(ObjectStorageProvider):
                 parsed_cloud = parsed.hostname
                 parsed_key = parsed.username
                 parsed_secret = parsed.password
-            except Exception:
-                pass
+            except ValueError:
+                logger.error("CLOUDINARY_URL is not a valid address")
 
         self.cloud_name = cloud_name or os.getenv("CLOUDINARY_CLOUD_NAME") or parsed_cloud or ""
         self.api_key = api_key or os.getenv("CLOUDINARY_API_KEY") or parsed_key or ""
@@ -158,7 +161,8 @@ class CloudinaryStorageProvider(ObjectStorageProvider):
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.post(destroy_url, data=payload)
                 return resp.status_code == 200
-        except Exception:
+        except httpx.HTTPError:
+            logger.exception("Cloudinary did not delete %s", storage_key)
             return False
 
     async def get_access_url(self, storage_key: str) -> str:

@@ -7,7 +7,9 @@ Controllers/routes call these functions — they never talk to the DB directly.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
 import aiosqlite
@@ -30,6 +32,8 @@ from app.models import (
 )
 from app.services.state_machine import is_terminal
 
+logger = logging.getLogger("salvus.incidents")
+
 # ---------------------------------------------------------------------------
 # Ticket ID generation
 # ---------------------------------------------------------------------------
@@ -48,30 +52,6 @@ async def _next_ticket_id(db: aiosqlite.Connection) -> str:
 # ---------------------------------------------------------------------------
 # Row → Pydantic converters & Triage Helpers
 # ---------------------------------------------------------------------------
-
-
-async def _get_latest_triage(
-    db: aiosqlite.Connection, incident_id: str
-) -> AITriageAssessment | None:
-    """Fetch the latest AI triage assessment for an incident."""
-    cursor = await db.execute(
-        """
-        SELECT assessment FROM ai_triage_assessments
-        WHERE incident_id = ?
-        ORDER BY created_at DESC
-        LIMIT 1
-        """,
-        (incident_id,),
-    )
-    row = await cursor.fetchone()
-    if not row:
-        return None
-
-    try:
-        data = json.loads(row["assessment"])
-        return AITriageAssessment(**data)
-    except Exception:
-        return None
 
 
 def _row_to_incident(
@@ -111,56 +91,58 @@ def _row_to_incident(
     )
 
 
-async def _get_attachments_for_incident(
-    db: aiosqlite.Connection, incident_id: str
-) -> list[IncidentAttachmentResponse]:
-    """Fetch all active attachments for an incident."""
+async def _with_details(
+    db: aiosqlite.Connection, rows: list[aiosqlite.Row]
+) -> list[IncidentResponse]:
+    """Add events, latest AI triage and photos, with one query each however long the list is."""
+    ids = json.dumps([row["id"] for row in rows])
+    in_list = "incident_id IN (SELECT value FROM json_each(?))"
+
+    events: dict[str, list[dict]] = defaultdict(list)
     cursor = await db.execute(
-        """
-        SELECT id, incident_id, storage_key, secure_url, thumbnail_url, original_filename,
-               mime_type, size_bytes, width, height, checksum,
-               uploaded_at, uploaded_by, status
-        FROM incident_attachments
-        WHERE incident_id = ? AND status = 'AVAILABLE'
-        ORDER BY uploaded_at ASC
-        """,
-        (incident_id,),
+        "SELECT id, incident_id, event_type, previous_status, new_status, actor, metadata, "
+        f"created_at FROM incident_events WHERE {in_list} ORDER BY created_at",
+        (ids,),
     )
-    rows = await cursor.fetchall()
+    for event in await cursor.fetchall():
+        events[event["incident_id"]].append(dict(event))
+
+    cursor = await db.execute(
+        f"SELECT incident_id, assessment FROM ai_triage_assessments WHERE {in_list} "
+        "ORDER BY created_at",
+        (ids,),
+    )
+    latest_triage = {r["incident_id"]: r["assessment"] for r in await cursor.fetchall()}
+
+    photos: dict[str, list[IncidentAttachmentResponse]] = defaultdict(list)
+    cursor = await db.execute(
+        "SELECT id, incident_id, secure_url AS url, thumbnail_url, original_filename, mime_type, "
+        "size_bytes, width, height, checksum, uploaded_at, uploaded_by, status "
+        f"FROM incident_attachments WHERE {in_list} AND status = 'AVAILABLE' ORDER BY uploaded_at",
+        (ids,),
+    )
+    for photo in await cursor.fetchall():
+        photos[photo["incident_id"]].append(IncidentAttachmentResponse(**dict(photo)))
+
     return [
-        IncidentAttachmentResponse(
-            id=r["id"],
-            incident_id=r["incident_id"],
-            url=r["secure_url"],
-            thumbnail_url=r["thumbnail_url"] if "thumbnail_url" in r.keys() else None,
-            original_filename=r["original_filename"],
-            mime_type=r["mime_type"],
-            size_bytes=r["size_bytes"],
-            width=r["width"],
-            height=r["height"],
-            checksum=r["checksum"],
-            uploaded_at=r["uploaded_at"],
-            uploaded_by=r["uploaded_by"],
-            status=r["status"],
+        _row_to_incident(
+            row,
+            events[row["id"]],
+            _parse_triage(row["id"], latest_triage.get(row["id"])),
+            photos[row["id"]],
         )
-        for r in rows
+        for row in rows
     ]
 
 
-async def _get_events_for_incident(db: aiosqlite.Connection, incident_id: str) -> list[dict]:
-    """Fetch all events for an incident, ordered by creation time."""
-    cursor = await db.execute(
-        """
-        SELECT id, incident_id, event_type, previous_status, new_status,
-               actor, metadata, created_at
-        FROM incident_events
-        WHERE incident_id = ?
-        ORDER BY created_at ASC
-        """,
-        (incident_id,),
-    )
-    rows = await cursor.fetchall()
-    return [dict(r) for r in rows]
+def _parse_triage(incident_id: str, assessment: str | None) -> AITriageAssessment | None:
+    if not assessment:
+        return None
+    try:
+        return AITriageAssessment(**json.loads(assessment))
+    except (ValueError, TypeError):
+        logger.warning("Stored AI triage of incident %s is unreadable", incident_id)
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -313,31 +295,39 @@ async def _insert_incident(
     return incident_id
 
 
-async def get_all_incidents(db: aiosqlite.Connection) -> list[IncidentResponse]:
-    """Return all incidents ordered by creation time with events, triage & attachments."""
-    cursor = await db.execute("SELECT * FROM incidents ORDER BY created_at DESC")
-    rows = await cursor.fetchall()
+async def find_incidents(
+    db: aiosqlite.Connection,
+    where: str = "1",
+    params: tuple = (),
+    limit: int | None = None,
+    offset: int = 0,
+) -> tuple[list[IncidentResponse], int]:
+    """One page of matching incidents, newest first, and how many match in all.
 
-    results = []
-    for row in rows:
-        events = await _get_events_for_incident(db, row["id"])
-        triage = await _get_latest_triage(db, row["id"])
-        attachments = await _get_attachments_for_incident(db, row["id"])
-        results.append(_row_to_incident(row, events, triage, attachments))
-    return results
+    `where` is SQL written in this code base; user input only ever goes into `params`.
+    """
+    cursor = await db.execute(f"SELECT COUNT(*) FROM incidents WHERE {where}", params)
+    total = (await cursor.fetchone())[0]
+    cursor = await db.execute(
+        f"SELECT * FROM incidents WHERE {where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+        (*params, -1 if limit is None else limit, offset),
+    )
+    return await _with_details(db, await cursor.fetchall()), total
+
+
+async def get_all_incidents(db: aiosqlite.Connection) -> list[IncidentResponse]:
+    """Every incident, newest first."""
+    return (await find_incidents(db))[0]
+
+
+async def get_active_incidents(db: aiosqlite.Connection) -> list[IncidentResponse]:
+    return (await find_incidents(db, "status NOT IN ('RESOLVED', 'CANCELLED')"))[0]
 
 
 async def get_incident_by_id(db: aiosqlite.Connection, incident_id: str) -> IncidentResponse | None:
-    """Return single incident with event timeline, latest AI triage, and attachments."""
-    cursor = await db.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,))
-    row = await cursor.fetchone()
-    if not row:
-        return None
-
-    events = await _get_events_for_incident(db, incident_id)
-    triage = await _get_latest_triage(db, incident_id)
-    attachments = await _get_attachments_for_incident(db, incident_id)
-    return _row_to_incident(row, events, triage, attachments)
+    """One incident with its event timeline, latest AI triage and photos."""
+    found, _ = await find_incidents(db, "id = ?", (incident_id,))
+    return found[0] if found else None
 
 
 async def verify_incident_triage(
@@ -416,8 +406,8 @@ async def _apply_verification(
                 and incident.status == target_status
             ):
                 return incident
-        except Exception:
-            pass
+        except ValueError:
+            logger.warning("Stored adjustments of incident %s are unreadable", incident_id)
 
     await db.execute(
         """
@@ -441,7 +431,8 @@ async def _apply_verification(
                 triage_data["recommended_capability"] = payload.adjusted_capability.value
 
             updated_assessment_json = json.dumps(triage_data)
-        except Exception:
+        except (ValueError, TypeError):
+            logger.warning("Stored AI triage of incident %s is unreadable", incident_id)
             updated_assessment_json = existing_triage["assessment"]
 
         await db.execute(

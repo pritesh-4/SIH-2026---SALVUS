@@ -75,7 +75,7 @@ python -m venv venv
 source venv/bin/activate
 
 # 3. Install dependencies
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 
 # 4. Copy backend environment configuration
 cp .env.example .env
@@ -83,7 +83,7 @@ cp .env.example .env
 # 5. Start development ASGI server (FastAPI + Socket.IO)
 uvicorn app.main:combined_asgi_app --reload --host 0.0.0.0 --port 8000
 
-# 6. Run full backend test suite (268 automated tests)
+# 6. Run full backend test suite
 pytest -v
 
 # 7. Run Ruff linter and formatter checks

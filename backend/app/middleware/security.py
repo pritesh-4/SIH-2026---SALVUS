@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import os
-
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+
+from app import config
 
 # Maximum permitted payload size for incoming JSON bodies (5MB) and photo attachments (15MB)
 DEFAULT_JSON_MAX_BYTES = 5 * 1024 * 1024
@@ -37,8 +37,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         )
 
         # Enforce HTTPS in production environments
-        env = os.getenv("ENVIRONMENT", "development").lower()
-        if env == "production" or request.url.scheme == "https":
+        if config.is_production() or request.url.scheme == "https":
             response.headers["Strict-Transport-Security"] = (
                 "max-age=31536000; includeSubDomains; preload"
             )

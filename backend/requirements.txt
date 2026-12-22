@@ -1,24 +1,22 @@
-# Salvus Backend Dependencies
+# What the server needs. Exact versions, so every install runs what the tests ran.
+# Tools for tests and linting are in requirements-dev.txt.
 
-# Core Web Framework & Server
-fastapi>=0.115.0
-uvicorn[standard]>=0.32.0
-pydantic>=2.10.0
-python-dotenv>=1.0.1
-pyjwt>=2.8.0
-python-multipart>=0.0.20
-bcrypt>=4.0.0
+# Web framework and server
+fastapi==0.139.2
+uvicorn[standard]==0.51.0
+pydantic==2.13.4
+python-dotenv==1.2.2
+python-multipart==0.0.32
 
-# Database & Async Storage
-aiosqlite>=0.21.0
+# Login: tokens and password hashing
+pyjwt==2.13.0
+bcrypt==5.0.0
 
-# Realtime & WebSockets
-python-socketio>=5.12.0
+# Database
+aiosqlite==0.22.1
 
-# HTTP & External API Clients (AI triage, OSRM routing, USGS feeds)
-httpx>=0.28.0
+# Live updates
+python-socketio==5.16.4
 
-# Development, Testing & Code Quality
-pytest>=8.0.0
-pytest-asyncio>=0.25.0
-ruff>=0.9.0
+# Calls to AI, routing, SMS, storage and hazard feeds
+httpx==0.28.1

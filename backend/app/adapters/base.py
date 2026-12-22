@@ -15,6 +15,8 @@ from app.models import (
     SourceType,
 )
 
+RETRY_AFTER_SECONDS = 60
+
 
 class BaseAlertAdapter(ABC):
     """Abstract interface and health telemetry registry for disaster alert adapters."""
@@ -68,6 +70,20 @@ class BaseAlertAdapter(ABC):
     def get_health(self) -> SourceHealthReport:
         """Return the current health telemetry report for this adapter."""
         return self._health.model_copy()
+
+    def last_alerts(self) -> list[NormalizedAlert]:
+        """What the feed last reported, for as long as it cannot be reached."""
+        return getattr(self, "_cached_alerts", [])
+
+    def failed_recently(self) -> bool:
+        """Whether to leave a broken feed alone, so that it does not slow every page down."""
+        report = self._health
+        return (
+            report.status in (SourceStatus.FAILED, SourceStatus.STALE, SourceStatus.DEGRADED)
+            and report.last_fetched_at is not None
+            and (datetime.now(UTC) - datetime.fromisoformat(report.last_fetched_at)).total_seconds()
+            < RETRY_AFTER_SECONDS
+        )
 
     def clear_cache(self) -> None:
         """Reset cached state and restore healthy status."""

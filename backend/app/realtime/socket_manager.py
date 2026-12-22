@@ -137,10 +137,18 @@ async def leave_room(sid: str, data: dict):
 # ---------------------------------------------------------------------------
 
 
+async def _send(event: str, payload: dict, room: str | None = None) -> None:
+    """Live events are a courtesy: a failure is logged and never fails the request."""
+    try:
+        await sio.emit(event, payload, room=room)
+    except Exception:
+        logger.exception("Live event %s was not sent", event)
+
+
 async def emit_incident_created(incident: IncidentResponse) -> None:
     """Broadcast a new incident to the authorities room."""
     payload = incident.model_dump()
-    await sio.emit("incident.created", payload, room="authorities")
+    await _send("incident.created", payload, room="authorities")
     logger.debug(f"[Socket.IO] Emitted incident.created → authorities ({incident.ticket_id})")
 
 
@@ -166,11 +174,11 @@ async def emit_incident_response_state_changed(
         payload["responder"] = responder.model_dump()
 
     # Notify the authority dashboard
-    await sio.emit("incident.response_state_changed", payload, room="authorities")
+    await _send("incident.response_state_changed", payload, room="authorities")
 
     # Notify subscribers of this specific incident (citizen app, responders)
     incident_room = f"incident:{incident.id}"
-    await sio.emit("incident.response_state_changed", payload, room=incident_room)
+    await _send("incident.response_state_changed", payload, room=incident_room)
 
     logger.debug(
         f"[Socket.IO] Emitted incident.response_state_changed → authorities + {incident_room} "
@@ -196,11 +204,11 @@ async def emit_incident_status_changed(
 async def emit_responder_status_changed(responder: ResponderResponse) -> None:
     """Broadcast responder status changes."""
     payload = responder.model_dump()
-    await sio.emit("responder.status_changed", payload, room="authorities")
+    await _send("responder.status_changed", payload, room="authorities")
 
     if responder.assigned_incident_id:
         room = f"incident:{responder.assigned_incident_id}"
-        await sio.emit("responder.status_changed", payload, room=room)
+        await _send("responder.status_changed", payload, room=room)
 
     logger.debug(
         f"[Socket.IO] Emitted responder.status_changed → {responder.unit_name} ({responder.status})"
@@ -210,11 +218,11 @@ async def emit_responder_status_changed(responder: ResponderResponse) -> None:
 async def emit_responder_location_updated(responder: ResponderResponse) -> None:
     """Broadcast responder GPS telemetry updates."""
     payload = responder.model_dump()
-    await sio.emit("responder.location_updated", payload, room="authorities")
+    await _send("responder.location_updated", payload, room="authorities")
 
     if responder.assigned_incident_id:
         room = f"incident:{responder.assigned_incident_id}"
-        await sio.emit("responder.location_updated", payload, room=room)
+        await _send("responder.location_updated", payload, room=room)
 
     logger.debug(
         f"[Socket.IO] Emitted responder.location_updated → {responder.unit_name} "
@@ -224,8 +232,8 @@ async def emit_responder_location_updated(responder: ResponderResponse) -> None:
 
 async def _emit_to_incident(event: str, payload: dict, incident_id: str) -> None:
     """Send to the command center and to everyone following this incident."""
-    await sio.emit(event, payload, room="authorities")
-    await sio.emit(event, payload, room=f"incident:{incident_id}")
+    await _send(event, payload, room="authorities")
+    await _send(event, payload, room=f"incident:{incident_id}")
     logger.debug("[Socket.IO] Emitted %s for incident %s", event, incident_id)
 
 
@@ -288,13 +296,13 @@ async def emit_assignment_reassigned(
 async def emit_incident_triage_verified(incident: IncidentResponse, actor: str) -> None:
     """Tell the command center that a person confirmed or corrected the AI triage."""
     payload = {"incident_id": incident.id, "incident": incident.model_dump(), "actor": actor}
-    await sio.emit("incident.triage_verified", payload, room="authorities")
+    await _send("incident.triage_verified", payload, room="authorities")
 
 
 async def emit_shelter_updated(shelter: ShelterResponse) -> None:
     """Broadcast shelter capacity or status updates."""
     payload = shelter.model_dump()
-    await sio.emit("shelter.updated", payload, room="authorities")
+    await _send("shelter.updated", payload, room="authorities")
     logger.debug(
         f"[Socket.IO] Emitted shelter.updated → {shelter.name} ({shelter.available_beds} beds free)"
     )
@@ -316,7 +324,7 @@ async def emit_incident_triage_updated(
         "assessment": assessment.model_dump(),
         "ai_triage": assessment.model_dump(),
     }
-    await sio.emit("incident.triage_updated", authority_payload, room="authorities")
+    await _send("incident.triage_updated", authority_payload, room="authorities")
 
     # 2. Operational progress notification for citizen room (ZERO AI reasoning leakage)
     if incident_id:
@@ -330,7 +338,7 @@ async def emit_incident_triage_updated(
                 "Your emergency distress details are actively being reviewed by response dispatch."
             ),
         }
-        await sio.emit("incident.triage_updated", citizen_payload, room=incident_room)
+        await _send("incident.triage_updated", citizen_payload, room=incident_room)
 
     logger.debug(
         f"[Socket.IO] Emitted incident.triage_updated → authorities ({assessment.source_label}) "
@@ -341,8 +349,8 @@ async def emit_incident_triage_updated(
 async def emit_hazard_alert_created(alert_data: dict) -> None:
     """Broadcast newly detected or ingested hazard alert to connected clients."""
     payload = alert_data if isinstance(alert_data, dict) else alert_data.model_dump()
-    await sio.emit("hazard.alert_created", payload)
-    await sio.emit("hazard:alert_created", payload)
+    await _send("hazard.alert_created", payload)
+    await _send("hazard:alert_created", payload)
     logger.debug(
         f"[Socket.IO] Emitted hazard.alert_created → {payload.get('id')} ({payload.get('title')})"
     )
@@ -351,16 +359,16 @@ async def emit_hazard_alert_created(alert_data: dict) -> None:
 async def emit_hazard_alert_updated(alert_data: dict) -> None:
     """Broadcast updated hazard alert state."""
     payload = alert_data if isinstance(alert_data, dict) else alert_data.model_dump()
-    await sio.emit("hazard.alert_updated", payload)
-    await sio.emit("hazard:alert_updated", payload)
+    await _send("hazard.alert_updated", payload)
+    await _send("hazard:alert_updated", payload)
     logger.debug(f"[Socket.IO] Emitted hazard.alert_updated → {payload.get('id')}")
 
 
 async def emit_hazard_alert_expired(alert_id: str) -> None:
     """Broadcast expired hazard alert ID for immediate client eviction."""
     payload = {"id": alert_id, "alert_id": alert_id, "status": "EXPIRED"}
-    await sio.emit("hazard.alert_expired", payload)
-    await sio.emit("hazard:alert_expired", payload)
+    await _send("hazard.alert_expired", payload)
+    await _send("hazard:alert_expired", payload)
     logger.debug(f"[Socket.IO] Emitted hazard.alert_expired → {alert_id}")
 
 
@@ -377,12 +385,12 @@ async def emit_notification_created(notification: NotificationResponse) -> None:
         notification.recipient_role in ("AUTHORITY", "SYSTEM")
         or notification.recipient_id == "authorities"
     ):
-        await sio.emit("notification:new", payload, room="authorities")
+        await _send("notification:new", payload, room="authorities")
         if notification.recipient_id and notification.recipient_id != "authorities":
-            await sio.emit("notification:new", payload, room=f"user:{notification.recipient_id}")
+            await _send("notification:new", payload, room=f"user:{notification.recipient_id}")
     else:
         # User-scoped private delivery
-        await sio.emit("notification:new", payload, room=f"user:{notification.recipient_id}")
+        await _send("notification:new", payload, room=f"user:{notification.recipient_id}")
 
     logger.debug(
         f"[Socket.IO] Emitted notification:new → {notification.recipient_id} "
@@ -393,10 +401,10 @@ async def emit_notification_created(notification: NotificationResponse) -> None:
 async def emit_notification_read(notification_id: str, user_id: str) -> None:
     """Broadcast read status update to sync user's active client tabs."""
     payload = {"id": notification_id, "notification_id": notification_id, "user_id": user_id}
-    await sio.emit("notification:read", payload, room=f"user:{user_id}")
+    await _send("notification:read", payload, room=f"user:{user_id}")
 
 
 async def emit_notifications_all_read(user_id: str) -> None:
     """Broadcast all-read status update to sync user's active client tabs."""
     payload = {"user_id": user_id}
-    await sio.emit("notification:all_read", payload, room=f"user:{user_id}")
+    await _send("notification:all_read", payload, room=f"user:{user_id}")

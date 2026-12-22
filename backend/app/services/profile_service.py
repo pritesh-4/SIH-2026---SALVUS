@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -23,6 +24,8 @@ from app.models.profile import (
     PrivacySettingItem,
     PrivacySettingsUpdate,
 )
+
+logger = logging.getLogger("salvus.profile")
 
 DEFAULT_PRIVACY_SETTINGS = [
     {
@@ -99,7 +102,8 @@ def _row_to_profile(row: aiosqlite.Row) -> CitizenProfileResponse:
             medical_parsed = (
                 json.loads(medical_raw) if isinstance(medical_raw, str) else medical_raw
             )
-        except Exception:
+        except (ValueError, TypeError, AttributeError):
+            logger.warning("Stored medical details of a profile are unreadable")
             medical_parsed = None
 
     return CitizenProfileResponse(
@@ -575,7 +579,8 @@ async def get_privacy_settings(
                     default_map[saved["id"]]["value"] = bool(saved.get("value", True))
 
         return [PrivacySettingItem(**item) for item in default_map.values()]
-    except Exception:
+    except (ValueError, TypeError, AttributeError):
+        logger.warning("Stored privacy settings are unreadable, using the defaults")
         return [PrivacySettingItem(**item) for item in DEFAULT_PRIVACY_SETTINGS]
 
 

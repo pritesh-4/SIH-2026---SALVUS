@@ -105,7 +105,7 @@ class TwilioSMSProvider(SMSProvider):
             error_data = {}
             try:
                 error_data = response.json()
-            except Exception:
+            except ValueError:
                 pass
             err_msg = (
                 f"Twilio HTTP {response.status_code}: "

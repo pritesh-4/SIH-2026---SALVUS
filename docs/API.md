@@ -191,11 +191,11 @@ Creates a new emergency SOS distress beacon or citizen hazard report. Automatica
 
 ### `GET /api/incidents`
 
-Lists incidents in descending order of creation (newest first) with optional status filtering.
+Lists incidents, newest first. Authorities see all of them, citizens their own reports, responders their own missions.
 
-- **Auth:** None (Public / Command Console)
-- **Query Params:** `status` (optional: `NEW`, `TRIAGE_PENDING`, `VERIFIED`, `ASSIGNED`, `EN_ROUTE`, `NEARBY`, `ON_SCENE`, `RESOLVED`, `CANCELLED`)
-- **Response (200 OK):** `IncidentListResponse` (`data: IncidentResponse[]`, `count: int`).
+- **Auth:** Verified JWT.
+- **Query Params (all optional):** `active` (`true` for open, `false` for closed), `limit` (1 to 500, everything when left out), `offset`.
+- **Response (200 OK):** `IncidentListResponse` (`data: IncidentResponse[]`, `count: int` on this page, `total: int` matching in all).
 
 ---
 
@@ -203,9 +203,9 @@ Lists incidents in descending order of creation (newest first) with optional sta
 
 Retrieves complete incident record and audit event timeline by UUID.
 
-- **Auth:** None (Public / Scoped)
+- **Auth:** Verified JWT of an authority, the reporter, or a responder on the mission.
 - **Response (200 OK):** `IncidentSingleResponse`
-- **Errors:** `404 Not Found` (`INCIDENT_NOT_FOUND`).
+- **Errors:** `403 Forbidden` (`FORBIDDEN`), `404 Not Found` (`INCIDENT_NOT_FOUND`).
 
 ---
 
@@ -563,10 +563,10 @@ Calculates real-world distance, duration, ETA, and coordinate arrays between ori
 
 ### `GET /api/hazards`
 
-Retrieves normalized disaster signals from Open-Meteo, USGS, GDACS, and IMD feeds with optional location filtering.
+Retrieves normalized disaster signals from SACHET (NDMA), GDACS, USGS and Open-Meteo, with optional location filtering. The direct IMD, OSDMA and Odisha flood feeds are not publicly reachable: they report as unavailable in `sources_health` until access is configured. A feed that fails is left alone for one minute.
 
 - **Query Params:** `lat`, `lon`, `max_distance_km`
-- **Response (200 OK):** `HazardListResponse` (`data: HazardSignal[]`, `count: int`, `source_summary: str`).
+- **Response (200 OK):** `HazardListResponse` (`data: HazardSignal[]`, `count: int`, `source_summary: str` naming only the sources that are live).
 
 ### `GET /api/hazards/clusters`
 

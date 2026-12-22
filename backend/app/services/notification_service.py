@@ -32,7 +32,8 @@ def _row_to_notification(row: aiosqlite.Row) -> NotificationResponse:
     if "metadata" in row_keys and row["metadata"]:
         try:
             metadata_val = json.loads(row["metadata"])
-        except Exception:
+        except (ValueError, TypeError, AttributeError):
+            logger.warning("Stored details of notification %s are unreadable", row["id"])
             metadata_val = None
 
     return NotificationResponse(

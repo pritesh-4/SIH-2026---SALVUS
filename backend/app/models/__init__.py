@@ -476,11 +476,12 @@ class IncidentResponse(BaseModel):
 
 
 class IncidentListResponse(BaseModel):
-    """Response for listing incidents."""
+    """Response for listing incidents. `total` counts every match, `count` this page."""
 
     success: bool = True
     data: list[IncidentResponse]
     count: int
+    total: int | None = None
 
 
 class IncidentSingleResponse(BaseModel):

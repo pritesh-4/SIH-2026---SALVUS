@@ -537,7 +537,7 @@ def consolidate_multi_source_alerts(
                 time_diff = abs((t1 - t2).total_seconds())
                 if time_diff > max_time_diff_seconds:
                     continue
-            except Exception:
+            except (ValueError, TypeError, AttributeError):
                 pass
 
             matched_alerts.append(candidate)

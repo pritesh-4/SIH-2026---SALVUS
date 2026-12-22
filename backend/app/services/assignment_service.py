@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import aiosqlite
 
 from app.models import AssignmentResponse, AssignmentScoreBreakdown
 from app.services.state_machine import ACTIVE_ASSIGNMENT_STATUSES
+
+logger = logging.getLogger("salvus.assignments")
 
 
 def _row_to_assignment(row: aiosqlite.Row) -> AssignmentResponse:
@@ -17,7 +20,8 @@ def _row_to_assignment(row: aiosqlite.Row) -> AssignmentResponse:
         try:
             breakdown_data = json.loads(row["score_breakdown"])
             breakdown = AssignmentScoreBreakdown(**breakdown_data)
-        except Exception:
+        except (ValueError, TypeError, AttributeError):
+            logger.warning("Stored score of assignment %s is unreadable", row["id"])
             breakdown = None
 
     row_keys = row.keys() if hasattr(row, "keys") else []

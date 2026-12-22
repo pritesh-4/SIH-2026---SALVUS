@@ -25,7 +25,7 @@ flowchart TD
         RenderService["Python 3.12 Web Service (salvus-backend)"]
         RenderUvicorn["uvicorn app.main:combined_asgi_app"]
         RenderHealthCheck["Health Check on /health"]
-        RenderDisk["Ephemeral /data OR Persistent /var/data"]
+        RenderDisk["Persistent disk at /var/data"]
     end
 
     FrontendDir -->|Push to main| VercelBuild --> VercelEdge --> VercelApp
@@ -50,8 +50,10 @@ The repository provides a complete Infrastructure as Code blueprint in [`render.
 5. Render reads `render.yaml` and initializes:
    - **`salvus-backend`**: Python ASGI web service.
    - **`salvus-frontend`**: Static web application (optional fallback).
-6. Fill in any optional AI API keys (`GEMINI_API_KEY`, `GROQ_API_KEY`).
+6. Fill in `CORS_ORIGIN` (the address of your website), `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`, and the optional AI keys (`GEMINI_API_KEY`, `GROQ_API_KEY`).
 7. Click **Apply**.
+
+The backend uses the paid **Starter** plan with a 1 GB disk, because Render's free plan has no disk and loses all data on every restart.
 
 ---
 
@@ -59,18 +61,18 @@ The repository provides a complete Infrastructure as Code blueprint in [`render.
 
 ### 3.1 Web Service Configuration:
 
-| Setting               | Recommended Value                                                                                          | Notes                                      |
-| :-------------------- | :--------------------------------------------------------------------------------------------------------- | :----------------------------------------- |
-| **Service Type**      | Web Service                                                                                                | Python ASGI Application                    |
-| **Name**              | `salvus-backend`                                                                                           | Or any unique identifier                   |
-| **Region**            | `Oregon (US West)`                                                                                         | Select closest region                      |
-| **Branch**            | `main`                                                                                                     | Production branch                          |
-| **Root Directory**    | `backend`                                                                                                  | **Crucial:** Points to backend subfolder   |
-| **Runtime**           | `Python 3`                                                                                                 | Uses Python 3.12 via `runtime.txt`         |
-| **Build Command**     | `pip install --upgrade pip && pip install -r requirements.txt`                                             | Installs dependencies                      |
-| **Start Command**     | `uvicorn app.main:combined_asgi_app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'` | Starts combined FastAPI + Socket.IO        |
-| **Plan**              | `Free` or `Starter`                                                                                        | Free spins down on idle; Starter runs 24/7 |
-| **Health Check Path** | `/health`                                                                                                  | Zero-downtime health verification          |
+| Setting               | Recommended Value                                                                                          | Notes                                       |
+| :-------------------- | :--------------------------------------------------------------------------------------------------------- | :------------------------------------------ |
+| **Service Type**      | Web Service                                                                                                | Python ASGI Application                     |
+| **Name**              | `salvus-backend`                                                                                           | Or any unique identifier                    |
+| **Region**            | `Oregon (US West)`                                                                                         | Select closest region                       |
+| **Branch**            | `main`                                                                                                     | Production branch                           |
+| **Root Directory**    | `backend`                                                                                                  | **Crucial:** Points to backend subfolder    |
+| **Runtime**           | `Python 3`                                                                                                 | Set by `PYTHON_VERSION`                     |
+| **Build Command**     | `pip install --upgrade pip && pip install -r requirements.txt`                                             | Installs dependencies                       |
+| **Start Command**     | `uvicorn app.main:combined_asgi_app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'` | Starts combined FastAPI + Socket.IO         |
+| **Plan**              | `Starter` with a disk                                                                                      | `Free` has no disk: data is lost on restart |
+| **Health Check Path** | `/health`                                                                                                  | Zero-downtime health verification           |
 
 ### 3.2 Backend Environment Variables:
 
@@ -79,8 +81,9 @@ ENVIRONMENT=production
 PYTHON_VERSION=3.12.9
 PORT=8000
 HOST=0.0.0.0
-CORS_ORIGIN=https://salvus.vercel.app,http://localhost:5173
-DATABASE_PATH=data/salvus.db
+CORS_ORIGIN=https://salvus.vercel.app
+DATABASE_PATH=/var/data/salvus.db
+STORAGE_LOCAL_DIR=/var/data/uploads
 DEMO_MODE=false
 CLIENT_IP_HEADER=CF-Connecting-IP
 OSRM_BASE_URL=https://router.project-osrm.org
@@ -142,14 +145,14 @@ Salvus utilizes SQLite in Write-Ahead Logging (`WAL`) mode. Understanding the st
 - **Disk Nature:** Ephemeral container disk. Files stored at `data/salvus.db` reset whenever the container spins down due to inactivity or redeployment.
 - **Consequence:** every report and every account except the bootstrap administrator is lost on a restart. Use this tier for demonstrations only, with `DEMO_MODE=true` to load sample data on each start.
 
-### Option B: Render Starter Tier (Persistent Disk)
+### Option B: Render Starter Tier (Persistent Disk, set up by `render.yaml`)
 
 - **Disk Nature:** Persistent SSD mounted to container.
 - **Mount Configuration:**
   1. Add a **Persistent Disk** in Render Dashboard.
   2. Mount Path: `/var/data`
   3. Size: `1 GB`
-  4. Environment Variable: `DATABASE_PATH=/var/data/salvus.db`
+  4. Environment Variables: `DATABASE_PATH=/var/data/salvus.db` and `STORAGE_LOCAL_DIR=/var/data/uploads`
 - **Result:** All incidents, audit logs, and coordinates permanently persist across restarts and deploys.
 
 ---
@@ -222,5 +225,5 @@ The containerization layer is designed to remain intentionally simple and lightw
 
 1. **Dedicated Worker Nodes:** Background processing containers can inherit `backend/Dockerfile` using entrypoint overrides (e.g., `CMD ["python", "-m", "app.workers.feed_ingest"]`).
 2. **State & Cache Backing:** Easy addition of Redis / Dragonfly services into `docker-compose.yml` for distributed Socket.IO adapters or rate-limiting.
-3. **Relational Database Migration:** Clean migration path from SQLite to PostgreSQL via `DATABASE_URL` without altering application code.
+3. **Relational Database Migration:** Moving from SQLite to PostgreSQL means rewriting most queries, which are written for SQLite. It becomes necessary once more than one server process is needed.
 4. **AI Inference & Disaster Feeds:** Containerized sandbox execution for async satellite / telemetry feed ingestion.

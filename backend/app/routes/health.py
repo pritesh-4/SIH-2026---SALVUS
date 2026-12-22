@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from datetime import UTC, datetime
 
@@ -10,6 +11,8 @@ from fastapi.responses import JSONResponse
 
 from app import config
 from app.db import get_database
+
+logger = logging.getLogger("salvus.health")
 
 router = APIRouter()
 
@@ -20,7 +23,6 @@ router = APIRouter()
 async def health_check():
     """Production health & readiness probe with multi-subsystem connectivity verification."""
     now_iso = datetime.now(UTC).isoformat()
-    env = os.getenv("ENVIRONMENT", "development")
 
     # 1. Database Connectivity Probe
     db_status = "disconnected"
@@ -31,6 +33,7 @@ async def health_check():
         if row and row[0] == 1:
             db_status = "connected"
     except Exception:
+        logger.exception("Health check could not read the database")
         db_status = "unhealthy"
 
     # 2. AI Decision Support Waterfall Probe
@@ -50,7 +53,7 @@ async def health_check():
         "status": "healthy" if is_healthy else "degraded",
         "service": "Salvus API",
         "version": "0.1.0",
-        "environment": env,
+        "environment": config.environment(),
         "demo_mode": config.demo_mode(),
         "database": db_status,
         "components": {

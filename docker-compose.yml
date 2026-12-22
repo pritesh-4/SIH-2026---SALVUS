@@ -23,7 +23,6 @@ services:
       # Optional AI Triage Keys (Inherits from host environment or .env if present)
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GROQ_API_KEY=${GROQ_API_KEY:-}
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
     volumes:
       # Mount host backend/data to container /app/data for SQLite persistence across restarts
       - ./backend/data:/app/data

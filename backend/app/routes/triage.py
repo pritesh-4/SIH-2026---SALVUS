@@ -75,15 +75,12 @@ async def analyze_incident_triage(
         )
 
     # Broadcast realtime event
-    try:
-        await emit_incident_triage_updated(
-            incident_id=incident_id,
-            assessment=assessment,
-            ai_state="AVAILABLE",
-            ticket_id=incident.ticket_id,
-        )
-    except Exception:
-        pass
+    await emit_incident_triage_updated(
+        incident_id=incident_id,
+        assessment=assessment,
+        ai_state="AVAILABLE",
+        ticket_id=incident.ticket_id,
+    )
 
     return AITriageSingleResponse(data=assessment)
 

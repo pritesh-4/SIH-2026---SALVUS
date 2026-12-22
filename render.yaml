@@ -12,7 +12,13 @@ services:
     name: salvus-backend
     runtime: python
     region: oregon # Options: oregon, frankfurt, singapore, ohio, virginia
-    plan: free # Free tier or starter tier
+    # Paid plan: only paid services can have a disk, and without one every restart deletes all
+    # accounts, incidents and photos.
+    plan: starter
+    disk:
+      name: salvus-data
+      mountPath: /var/data
+      sizeGB: 1
     rootDir: backend
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt
     startCommand: uvicorn app.main:combined_asgi_app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
@@ -23,10 +29,13 @@ services:
         value: 3.12.9
       - key: ENVIRONMENT
         value: production
+      # Address of your website, e.g. https://salvus-frontend.onrender.com (several: comma-separated)
       - key: CORS_ORIGIN
-        value: '*' # Set to your frontend domain in production (e.g., https://salvus.vercel.app or https://salvus-frontend.onrender.com)
+        sync: false
       - key: DATABASE_PATH
-        value: data/salvus.db
+        value: /var/data/salvus.db
+      - key: STORAGE_LOCAL_DIR
+        value: /var/data/uploads
       # 'true' opens the public demo logins and simulation tools to everyone. Never on a real system.
       - key: DEMO_MODE
         value: 'false'
@@ -45,8 +54,6 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
-      - key: OPENAI_API_KEY
-        sync: false
       - key: SECRET_KEY
         generateValue: true
 
@@ -56,9 +63,7 @@ services:
   - type: web
     name: salvus-frontend
     runtime: static
-    region: oregon
-    plan: free
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci && npm run build
     staticPublishPath: ./dist
     autoDeploy: true
     routes:

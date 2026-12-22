@@ -147,7 +147,7 @@ def extract_image_dimensions(file_bytes: bytes, mime_type: str) -> tuple[int | N
                     height = 1 + struct.unpack("<I", file_bytes[27:30] + b"\x00")[0]
                     return width, height
 
-    except Exception:
+    except (struct.error, IndexError, ValueError):
         pass
 
     return None, None

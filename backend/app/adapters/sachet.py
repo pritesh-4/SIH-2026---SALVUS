@@ -73,8 +73,7 @@ class SachetAdapter(BaseAlertAdapter):
 
         # Check in-memory freshness before issuing an HTTP request
         if (
-            self._cached_alerts
-            and self._last_fetch_time
+            self._last_fetch_time
             and (now - self._last_fetch_time).total_seconds() < self.cache_ttl_seconds
         ):
             return self._cached_alerts, AlertProvenance.CACHED
@@ -321,7 +320,7 @@ class SachetAdapter(BaseAlertAdapter):
                         import math
 
                         radius_km = round(math.sqrt(area_sq_km / math.pi), 1)
-                except Exception:
+                except (ValueError, TypeError):
                     pass
 
             # 8. Source Attribution
@@ -527,7 +526,7 @@ class SachetAdapter(BaseAlertAdapter):
         # 1. Try ISO 8601
         try:
             return datetime.fromisoformat(t.replace("Z", "+00:00")).isoformat()
-        except Exception:
+        except (ValueError, TypeError):
             pass
 
         # 2. Pattern: Tue Sep 01 16:05:00 IST 2026
@@ -542,14 +541,14 @@ class SachetAdapter(BaseAlertAdapter):
                 dt = datetime.strptime(f"{month_name} {day} {time_str} {year}", "%b %d %H:%M:%S %Y")
                 dt = dt.replace(tzinfo=timezone(tz_offset))
                 return dt.isoformat()
-            except Exception:
+            except (ValueError, TypeError):
                 pass
 
         # 3. Standard YYYY-MM-DD HH:MM:SS
         try:
             dt = datetime.strptime(t, "%Y-%m-%d %H:%M:%S")
             return dt.replace(tzinfo=IST).isoformat()
-        except Exception:
+        except (ValueError, TypeError):
             pass
 
         return None

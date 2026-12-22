@@ -17,9 +17,14 @@ from app.services.ai.base import (
 
 logger = logging.getLogger("salvus.ai.gemini")
 
-GEMINI_API_URL = (
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
-)
+
+def gemini_model() -> str:
+    return os.getenv("GEMINI_MODEL", "").strip() or "gemini-flash-latest"
+
+
+def gemini_url(model: str) -> str:
+    """The key goes into the x-goog-api-key header: web addresses end up in logs."""
+    return f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
 class GeminiProvider(BaseAIProvider):
@@ -31,7 +36,7 @@ class GeminiProvider(BaseAIProvider):
         model: str | None = None,
         timeout: float = 4.0,
     ):
-        active_model = model or os.getenv("GEMINI_MODEL", "gemini-flash-latest")
+        active_model = model or gemini_model()
         super().__init__(name="gemini-provider", model=active_model, timeout=timeout)
 
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
@@ -44,10 +49,6 @@ class GeminiProvider(BaseAIProvider):
             logger.debug("Gemini API key not configured, skipping provider.")
             return None
 
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.model}:generateContent?key={key.strip()}"
-        )
         prompt_text = build_triage_prompt(sanitized, image_data)
         parts = [{"text": prompt_text}]
 
@@ -78,7 +79,9 @@ class GeminiProvider(BaseAIProvider):
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(url, json=payload)
+                response = await client.post(
+                    gemini_url(self.model), json=payload, headers={"x-goog-api-key": key.strip()}
+                )
                 if response.status_code != 200:
                     logger.warning(
                         f"Gemini API returned status {response.status_code}: {response.text[:200]}"

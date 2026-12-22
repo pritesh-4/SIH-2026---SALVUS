@@ -46,7 +46,8 @@ def format_safe_location(
                 if s.get("id") == "emergency_location" and s.get("value") is True:
                     allow_high_precision = True
                     break
-        except Exception:
+        except (ValueError, TypeError, AttributeError):
+            logger.warning("Stored privacy settings are unreadable, sharing the coarse location")
             allow_high_precision = False
 
     if allow_high_precision:

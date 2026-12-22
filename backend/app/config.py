@@ -26,8 +26,12 @@ def _flag(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in ("true", "1", "yes")
 
 
+def environment() -> str:
+    return os.getenv("ENVIRONMENT", "development").strip().lower()
+
+
 def is_production() -> bool:
-    return os.getenv("ENVIRONMENT", "development").strip().lower() == "production"
+    return environment() == "production"
 
 
 def demo_mode() -> bool:

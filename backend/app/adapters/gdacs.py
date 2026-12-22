@@ -70,8 +70,7 @@ class GDACSAdapter(BaseAlertAdapter):
 
         # In-memory freshness check
         if (
-            self._cached_alerts
-            and self._last_fetch_time
+            self._last_fetch_time
             and (now - self._last_fetch_time).total_seconds() < self.cache_ttl_seconds
         ):
             return self._cached_alerts, AlertProvenance.CACHED
@@ -444,7 +443,7 @@ class GDACSAdapter(BaseAlertAdapter):
             clean = raw_time.replace("Z", "+00:00")
             dt = datetime.fromisoformat(clean)
             return dt.isoformat()
-        except Exception:
+        except (ValueError, TypeError):
             return default_iso
 
     def _parse_rss_date(self, date_str: str | None, default_iso: str) -> str:
@@ -457,12 +456,12 @@ class GDACSAdapter(BaseAlertAdapter):
         try:
             dt = email.utils.parsedate_to_datetime(s)
             return dt.isoformat()
-        except Exception:
+        except (ValueError, TypeError):
             pass
         try:
             clean = s.replace("Z", "+00:00")
             dt = datetime.fromisoformat(clean)
             return dt.isoformat()
-        except Exception:
+        except (ValueError, TypeError):
             pass
         return default_iso

@@ -24,7 +24,7 @@ node --test --test-name-pattern="RouteManager" src/services/routingService.test.
 Backend, from `backend/` with its virtualenv active:
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # requirements.txt alone is what production installs
 uvicorn app.main:combined_asgi_app --reload --port 8000   # OpenAPI docs at /docs
 python -m pytest                                          # full suite, about a minute
 python -m pytest tests/test_state_machine.py              # one file
@@ -35,7 +35,7 @@ ruff check . && ruff format --check .
 - Serve `combined_asgi_app`, not `app`: the plain FastAPI `app` has no Socket.IO.
 - Start uvicorn from `backend/`. The default `DATABASE_PATH=data/salvus.db` is relative to the working directory, so starting it elsewhere silently creates a second database.
 - `docker compose up` runs the backend only, with `DEMO_MODE=true`.
-- CI (`.github/workflows/ci.yml`) runs format, lint and build for the frontend, and ruff and pytest for the backend. It does not run `npm test`, so run that yourself.
+- CI (`.github/workflows/ci.yml`) runs format, lint, tests and build for the frontend, and ruff and pytest for the backend.
 - The pre-commit hook only covers JS, CSS and docs. Run ruff by hand for Python changes.
 
 ## Architecture
@@ -64,7 +64,8 @@ It is defined twice and the copies must stay in sync: `backend/app/services/stat
 - Routes handle auth, HTTP errors and socket emits; services handle SQL and domain logic. Emits go through the typed `emit_*` helpers in `realtime/socket_manager.py`, mostly called from routes.
 - Raise errors with `api_error(status, code, message)` from `app/errors.py`.
 - Take the actor and role from the verified token (`auth/dependencies.py`), never from the payload. Who may see or act on a record is decided in `auth/access.py`, for HTTP and Socket.IO alike.
-- Read settings through `app/config.py`, at call time.
+- Read settings through `app/config.py`, at call time. Providers read their own keys.
+- Never swallow an exception silently: catch the exact type, or log it. The `emit_*` helpers already catch and log, so they need no `try`.
 - To change the schema, append a function to `MIGRATIONS` in `db/migrations.py`; each runs once, in a transaction, tracked by SQLite's `user_version`. Never edit one that has shipped. There is no Alembic. A new table also needs a `DELETE` in the `reset_seed_tables` fixture in `tests/conftest.py`.
 - Most Pydantic models are in `app/models/__init__.py`; facility, notification and profile models have their own files.
 - External integrations are swappable providers with fallbacks: hazard feeds (`adapters/`, one failed feed never blocks the others), nearby places (`adapters/facilities/`), file storage (`storage/`) and SMS (`services/sms/`). Storage and SMS are chosen by `STORAGE_PROVIDER` and `SMS_PROVIDER`.

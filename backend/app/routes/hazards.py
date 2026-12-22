@@ -8,6 +8,7 @@ Endpoints:
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query
@@ -30,6 +31,8 @@ from app.services import (
     situation_service,
 )
 from app.services.alert_context_service import generate_deterministic_briefing
+
+logger = logging.getLogger("salvus.hazards")
 
 router = APIRouter(tags=["disaster_intelligence"])
 
@@ -63,6 +66,7 @@ async def list_hazards(
         include_simulation=include_simulation,
     )
     data_quality = hazard_service.compute_data_quality()
+    reports = hazard_service.get_source_health_reports()
 
     # Weather telemetry if coordinates are provided
     weather_cond = None
@@ -71,7 +75,7 @@ async def list_hazards(
             weather_resp = await hazard_service.get_weather_intelligence(lat=lat, lon=lon)
             weather_cond = weather_resp.current
         except Exception:
-            pass
+            logger.warning("Weather is missing from the hazard summary", exc_info=True)
 
     active_warnings = sum(
         1 for h in hazards if h.severity in (HazardSeverity.CRITICAL, HazardSeverity.WARNING)
@@ -97,12 +101,9 @@ async def list_hazards(
         active_local_warnings_count=active_warnings,
         upcoming_risks_count=upcoming_risks,
         last_updated=now_iso,
-        source_summary=(
-            "Open-Meteo Weather, IMD Warnings, OSDMA SATARK, Odisha Flood Authority, "
-            "USGS Earthquakes, SACHET NDMA, GDACS"
-        ),
+        source_summary=" · ".join(r.display_name for r in reports if r.is_live) or "No live source",
         sources=hazard_service.get_source_statuses(),
-        sources_health=hazard_service.get_source_health_reports(),
+        sources_health=reports,
     )
 
 
@@ -128,7 +129,7 @@ async def get_area_safety_status(
 async def list_incident_clusters():
     """Retrieve spatial clusters of active emergency incidents."""
     db = await get_database()
-    incidents = await incident_service.get_all_incidents(db)
+    incidents = await incident_service.get_active_incidents(db)
     clusters = clustering_service.cluster_incidents(incidents)
     return IncidentClusterListResponse(data=clusters, count=len(clusters))
 

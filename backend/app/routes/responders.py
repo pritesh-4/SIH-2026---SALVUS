@@ -333,9 +333,6 @@ async def update_responder_location(
     await mission_service.announce_if_nearby(db, resp)
 
     # Broadcast position update to map listeners
-    try:
-        await emit_responder_location_updated(resp)
-    except Exception:
-        pass
+    await emit_responder_location_updated(resp)
 
     return ResponderSingleResponse(data=resp)

@@ -47,7 +47,8 @@ def _row_to_shelter(row: aiosqlite.Row) -> ShelterResponse:
 
     try:
         amenities = json.loads(raw_amenities) if raw_amenities else []
-    except Exception:
+    except (ValueError, TypeError, AttributeError):
+        logger.warning("Stored amenities of shelter %s are unreadable", row["id"])
         amenities = []
 
     return ShelterResponse(

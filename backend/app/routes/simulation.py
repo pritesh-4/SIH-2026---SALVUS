@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from app.auth.dependencies import require_authority, require_demo_mode
 from app.auth.jwt_handler import AuthenticatedUser
 from app.db import get_database
-from app.errors import api_error
+from app.errors import responder_not_found
 from app.models import (
     ResponderSingleResponse,
     SimulationStepRequest,
@@ -42,19 +42,14 @@ async def process_simulation_step(
 
     responder = await responder_service.get_responder_by_id(db, payload.responder_id)
     if not responder:
-        raise api_error(
-            404, "RESPONDER_NOT_FOUND", f"No responder found with ID '{payload.responder_id}'."
-        )
+        raise responder_not_found(payload.responder_id)
 
     # 1. Update location coordinates in DB
     updated_resp = await responder_service.update_responder_location(
         db, payload.responder_id, payload.latitude, payload.longitude
     )
     if not updated_resp:
-        raise HTTPException(
-            status_code=500,
-            detail={"success": False, "error": {"message": "Location update failed"}},
-        )
+        raise responder_not_found(payload.responder_id)
 
     await mission_service.announce_if_nearby(db, updated_resp)
     await emit_responder_location_updated(updated_resp)
@@ -101,10 +96,7 @@ async def reset_simulation_fleet(
 
     # Broadcast updated responder list
     for resp in responders:
-        try:
-            await emit_responder_status_changed(resp)
-            await emit_responder_location_updated(resp)
-        except Exception:
-            pass
+        await emit_responder_status_changed(resp)
+        await emit_responder_location_updated(resp)
 
     return {"success": True, "message": "Fleet simulation reset complete", "count": len(responders)}

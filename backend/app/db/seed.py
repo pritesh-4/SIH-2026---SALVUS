@@ -366,7 +366,7 @@ async def seed_auth_users(db) -> dict:
             if expected_pw and existing["password_hash"]:
                 try:
                     pw_matches = verify_password(expected_pw, existing["password_hash"])
-                except Exception:
+                except ValueError:
                     pw_matches = False
 
             if not existing["is_active"] or not pw_matches:

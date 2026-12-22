@@ -14,18 +14,15 @@ import aiosqlite
 import httpx
 
 from app.models import (
-    IncidentResponse,
     SituationStatistics,
     SituationSummaryResponse,
 )
 from app.services import hazard_service, incident_service
+from app.services.ai.gemini_provider import gemini_model, gemini_url
 from app.services.clustering_service import cluster_incidents
 
 logger = logging.getLogger("salvus.situation")
 
-GEMINI_API_URL = (
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
-)
 REQUEST_TIMEOUT_SECONDS = 3.5
 
 
@@ -34,8 +31,7 @@ async def compute_situation_statistics(db: aiosqlite.Connection) -> SituationSta
     now_iso = datetime.now(UTC).isoformat()
 
     # 1. Incidents breakdown
-    incidents: list[IncidentResponse] = await incident_service.get_all_incidents(db)
-    active_incidents = [inc for inc in incidents if inc.status not in ("RESOLVED", "CANCELLED")]
+    active_incidents = await incident_service.get_active_incidents(db)
     critical_count = sum(1 for inc in active_incidents if inc.severity == "CRITICAL" or inc.is_sos)
     triage_pending_count = sum(1 for inc in active_incidents if inc.status == "TRIAGE_PENDING")
     verified_count = sum(1 for inc in active_incidents if inc.status == "VERIFIED")
@@ -44,10 +40,11 @@ async def compute_situation_statistics(db: aiosqlite.Connection) -> SituationSta
         for inc in active_incidents
         if inc.status in ("ASSIGNED", "EN_ROUTE", "NEARBY", "ON_SCENE")
     )
-    resolved_count = sum(1 for inc in incidents if inc.status == "RESOLVED")
+    cursor = await db.execute("SELECT COUNT(*) FROM incidents WHERE status = 'RESOLVED'")
+    resolved_count = (await cursor.fetchone())[0]
 
     # 2. Incident clusters
-    clusters = cluster_incidents(incidents)
+    clusters = cluster_incidents(active_incidents)
 
     # 3. Responders fleet stats
     cursor = await db.execute("SELECT status FROM responders")
@@ -148,11 +145,14 @@ async def get_situation_summary(db: aiosqlite.Connection) -> SituationSummaryRes
                 f"- Hazards: {stats.active_hazards_count} active hazard perimeters\n\n"
                 f"Output exactly 2 concise factual sentences."
             )
-            url = f"{GEMINI_API_URL}?key={gemini_key.strip()}"
             payload = {"contents": [{"parts": [{"text": prompt}]}]}
 
             async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
-                resp = await client.post(url, json=payload)
+                resp = await client.post(
+                    gemini_url(gemini_model()),
+                    json=payload,
+                    headers={"x-goog-api-key": gemini_key.strip()},
+                )
                 if resp.status_code == 200:
                     cand = resp.json().get("candidates", [])
                     if cand:
@@ -161,11 +161,11 @@ async def get_situation_summary(db: aiosqlite.Connection) -> SituationSummaryRes
                             statistics=stats,
                             briefing=text,
                             key_priorities=priorities,
-                            provider="gemini-2.0-flash",
+                            provider=gemini_model(),
                             generated_at=now_iso,
                         )
         except Exception as e:
-            logger.debug(f"Gemini situation briefing failed: {e}")
+            logger.warning("Gemini situation briefing failed: %s", e)
 
     # Fallback to deterministic briefing
     briefing_text = _deterministic_briefing(stats)

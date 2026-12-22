@@ -91,9 +91,6 @@ async def update_shelter(
         raise api_error(404, "SHELTER_NOT_FOUND", f"No shelter found with ID '{shelter_id}'.")
 
     # Broadcast real-time shelter update
-    try:
-        await emit_shelter_updated(shelter)
-    except Exception:
-        pass
+    await emit_shelter_updated(shelter)
 
     return ShelterSingleResponse(data=shelter)

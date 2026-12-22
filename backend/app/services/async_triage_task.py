@@ -186,7 +186,7 @@ async def run_async_ai_triage(
                         },
                     )
                 except Exception:
-                    pass
+                    logger.exception("[Async Triage] Citizen notification failed")
 
             logger.info(
                 f"[Async Triage] Triage completed successfully for #{fresh_incident.ticket_id} "
@@ -211,5 +211,5 @@ async def run_async_ai_triage(
                     )
                     await db.commit()
             except Exception:
-                pass
+                logger.exception("[Async Triage] Could not mark %s as failed", incident_id)
             return None

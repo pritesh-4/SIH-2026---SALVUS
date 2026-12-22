@@ -42,6 +42,19 @@ async def can_view_incident(
     )
 
 
+def visible_incidents(user: AuthenticatedUser) -> tuple[str, tuple]:
+    """The rule of can_view_incident as an SQL condition, for lists."""
+    if user.is_authority:
+        return "1", ()
+    if user.is_citizen:
+        return "(id = ? OR reporter_id = ?)", (user.scoped_incident_id, user.user_id)
+    return (
+        "(id IN (SELECT incident_id FROM assignments "
+        "WHERE responder_id = ? AND status != 'CANCELLED'))",
+        (user.scoped_responder_id if user.is_responder else None,),
+    )
+
+
 async def require_incident_access(
     db: aiosqlite.Connection, user: AuthenticatedUser, incident
 ) -> None:

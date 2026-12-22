@@ -68,6 +68,17 @@ gdacs_adapter = GDACSAdapter()
 usgs_adapter = USGSAdapter()
 open_meteo_adapter = OpenMeteoAdapter()
 
+# Open-Meteo is asked per location, the others return the same alerts for everyone.
+_national_feeds = [
+    sachet_adapter,
+    imd_adapter,
+    osdma_adapter,
+    odisha_flood_adapter,
+    gdacs_adapter,
+    usgs_adapter,
+]
+_all_feeds = [*_national_feeds, open_meteo_adapter]
+
 # Backward-compatible in-memory grid hazard cache reference
 _hazard_grid_cache: dict[tuple[float, float], tuple[list[NormalizedAlert], datetime]] = {}
 
@@ -76,13 +87,8 @@ def clear_hazard_cache() -> None:
     """Clear all in-memory adapter and grid caches (useful for tests)."""
     global _hazard_grid_cache
     _hazard_grid_cache.clear()
-    sachet_adapter.clear_cache()
-    imd_adapter.clear_cache()
-    osdma_adapter.clear_cache()
-    odisha_flood_adapter.clear_cache()
-    gdacs_adapter.clear_cache()
-    usgs_adapter.clear_cache()
-    open_meteo_adapter.clear_cache()
+    for feed in _all_feeds:
+        feed.clear_cache()
 
 
 def format_distance(distance_km: float) -> str:
@@ -94,28 +100,12 @@ def format_distance(distance_km: float) -> str:
 
 def get_source_statuses() -> dict[str, SourceStatus]:
     """Retrieve operational status dictionary for all external alert sources."""
-    return {
-        sachet_adapter.source_id: sachet_adapter.get_health().status,
-        imd_adapter.source_id: imd_adapter.get_health().status,
-        osdma_adapter.source_id: osdma_adapter.get_health().status,
-        odisha_flood_adapter.source_id: odisha_flood_adapter.get_health().status,
-        gdacs_adapter.source_id: gdacs_adapter.get_health().status,
-        usgs_adapter.source_id: usgs_adapter.get_health().status,
-        open_meteo_adapter.source_id: open_meteo_adapter.get_health().status,
-    }
+    return {feed.source_id: feed.get_health().status for feed in _all_feeds}
 
 
 def get_source_health_reports() -> list[SourceHealthReport]:
     """Retrieve comprehensive source health telemetry reports across all adapters."""
-    return [
-        sachet_adapter.get_health(),
-        imd_adapter.get_health(),
-        osdma_adapter.get_health(),
-        odisha_flood_adapter.get_health(),
-        gdacs_adapter.get_health(),
-        usgs_adapter.get_health(),
-        open_meteo_adapter.get_health(),
-    ]
+    return [feed.get_health() for feed in _all_feeds]
 
 
 async def get_weather_intelligence(
@@ -215,7 +205,7 @@ def deduplicate_alerts(alerts: list[NormalizedAlert]) -> list[NormalizedAlert]:
                     t1 = datetime.fromisoformat(obs1).timestamp()
                     t2 = datetime.fromisoformat(obs2).timestamp()
                     time_diff = abs(t1 - t2)
-                except Exception:
+                except ValueError:
                     time_diff = 0
 
             if time_diff <= 3600:
@@ -341,61 +331,21 @@ async def get_active_hazards(
     now = datetime.now(UTC)
     now_iso = now.isoformat()
 
-    # Ingest in parallel with fault isolation across all 7 adapters
+    # All feeds at once; one that fails never blocks the others
+    feeds = [a for a in _national_feeds if not a.failed_recently()] + [open_meteo_adapter]
     results = await asyncio.gather(
-        sachet_adapter.fetch_alerts(lat=lat, lon=lon, client=client),
-        imd_adapter.fetch_alerts(lat=lat, lon=lon, client=client),
-        osdma_adapter.fetch_alerts(lat=lat, lon=lon, client=client),
-        odisha_flood_adapter.fetch_alerts(lat=lat, lon=lon, client=client),
-        gdacs_adapter.fetch_alerts(lat=lat, lon=lon, client=client),
-        usgs_adapter.fetch_alerts(lat=lat, lon=lon, client=client),
-        open_meteo_adapter.fetch_alerts(lat=lat, lon=lon, client=client),
+        *(feed.fetch_alerts(lat=lat, lon=lon, client=client) for feed in feeds),
         return_exceptions=True,
     )
-
     raw_alerts: list[NormalizedAlert] = []
-
-    # Check SACHET
-    if isinstance(results[0], tuple):
-        raw_alerts.extend(results[0][0])
-    elif isinstance(results[0], Exception):
-        logger.warning(f"SACHET adapter execution error: {results[0]}")
-
-    # Check IMD
-    if isinstance(results[1], tuple):
-        raw_alerts.extend(results[1][0])
-    elif isinstance(results[1], Exception):
-        logger.warning(f"IMD adapter execution error: {results[1]}")
-
-    # Check OSDMA
-    if isinstance(results[2], tuple):
-        raw_alerts.extend(results[2][0])
-    elif isinstance(results[2], Exception):
-        logger.warning(f"OSDMA adapter execution error: {results[2]}")
-
-    # Check Odisha Flood
-    if isinstance(results[3], tuple):
-        raw_alerts.extend(results[3][0])
-    elif isinstance(results[3], Exception):
-        logger.warning(f"Odisha Flood adapter execution error: {results[3]}")
-
-    # Check GDACS
-    if isinstance(results[4], tuple):
-        raw_alerts.extend(results[4][0])
-    elif isinstance(results[4], Exception):
-        logger.warning(f"GDACS adapter execution error: {results[4]}")
-
-    # Check USGS
-    if isinstance(results[5], tuple):
-        raw_alerts.extend(results[5][0])
-    elif isinstance(results[5], Exception):
-        logger.warning(f"USGS adapter execution error: {results[5]}")
-
-    # Check Open-Meteo
-    if isinstance(results[6], tuple):
-        raw_alerts.extend(results[6][0])
-    elif isinstance(results[6], Exception):
-        logger.warning(f"Open-Meteo adapter execution error: {results[6]}")
+    for feed, result in zip(feeds, results, strict=True):
+        if isinstance(result, BaseException):
+            logger.warning("%s feed failed: %r", feed.source_name, result)
+        else:
+            raw_alerts.extend(result[0])
+    for feed in _national_feeds:
+        if feed not in feeds:
+            raw_alerts.extend(feed.last_alerts())
 
     # Also check legacy cache if populated in tests
     if lat is not None and lon is not None:

@@ -12,11 +12,12 @@ Endpoints:
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
-from app.auth.access import can_view_incident, require_incident_access
+from app.auth.access import require_incident_access, visible_incidents
 from app.auth.dependencies import (
     get_current_user,
     get_optional_user,
@@ -41,6 +42,7 @@ from app.models import (
     NotificationPriority,
     NotificationType,
 )
+from app.realtime.socket_manager import emit_incident_created
 from app.services import (
     candidate_generation,
     incident_service,
@@ -49,6 +51,8 @@ from app.services import (
 )
 from app.services.async_triage_task import run_async_ai_triage
 from app.services.sms_service import dispatch_sos_emergency_contacts_task
+
+logger = logging.getLogger("salvus.incidents")
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -92,12 +96,7 @@ async def create_incident(
         )
 
     # Emit immediate realtime incident.created event (critical-path non-blocking)
-    try:
-        from app.realtime.socket_manager import emit_incident_created
-
-        await emit_incident_created(incident)
-    except Exception:
-        pass  # Socket emission is best-effort
+    await emit_incident_created(incident)
 
     # Dispatch persistent notifications (Citizen confirmation + Authority critical dispatch)
     try:
@@ -158,8 +157,8 @@ async def create_incident(
                     "is_sos": incident.is_sos,
                 },
             )
-    except Exception:
-        pass  # Notification failure is isolated from primary emergency response
+    except Exception:  # The report is saved: never fail it over a notification
+        logger.exception("Notifications for incident %s failed", incident.id)
 
     # Dispatch asynchronous background AI decision-support triage
     background_tasks.add_task(
@@ -180,13 +179,19 @@ async def create_incident(
 
 
 @router.get("", response_model=IncidentListResponse)
-async def list_incidents(user: AuthenticatedUser = Depends(get_current_user)):
+async def list_incidents(
+    active: bool | None = Query(None, description="Only open (true) or only closed (false)"),
+    limit: int | None = Query(None, ge=1, le=500, description="Page size; all when left out"),
+    offset: int = Query(0, ge=0),
+    user: AuthenticatedUser = Depends(get_current_user),
+):
     """List incidents: all for authorities, own reports for citizens, own missions for units."""
     db = await get_database()
-    incidents = await incident_service.get_all_incidents(db)
-    if not user.is_authority:
-        incidents = [i for i in incidents if await can_view_incident(db, user, i)]
-    return IncidentListResponse(data=incidents, count=len(incidents))
+    where, params = visible_incidents(user)
+    if active is not None:
+        where += f" AND status {'NOT ' if active else ''}IN ('RESOLVED', 'CANCELLED')"
+    incidents, total = await incident_service.find_incidents(db, where, params, limit, offset)
+    return IncidentListResponse(data=incidents, count=len(incidents), total=total)
 
 
 @router.get("/active", response_model=IncidentActiveLookupResponse)
@@ -288,13 +293,8 @@ async def seed_dev_incidents(
     incidents = await incident_service.get_all_incidents(db)
 
     # Broadcast to authority clients
-    try:
-        from app.realtime.socket_manager import emit_incident_created
-
-        for inc in incidents[:2]:
-            await emit_incident_created(inc)
-    except Exception:
-        pass
+    for inc in incidents[:2]:
+        await emit_incident_created(inc)
 
     return IncidentListResponse(data=incidents, count=len(incidents))
 

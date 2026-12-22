@@ -106,8 +106,7 @@ class OSDMAAdapter(BaseAlertAdapter):
 
         # In-memory cache freshness check
         if (
-            self._cached_alerts
-            and self._last_fetch_time
+            self._last_fetch_time
             and (now - self._last_fetch_time).total_seconds() < self.cache_ttl_seconds
         ):
             return self._cached_alerts, AlertProvenance.CACHED

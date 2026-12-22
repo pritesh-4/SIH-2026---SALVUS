@@ -428,7 +428,7 @@ def format_relative_time(iso_time_str: str | None) -> str:
         if days < 7:
             return f"Updated {days} days ago"
         return dt.strftime("%b %d")
-    except Exception:
+    except (ValueError, TypeError, AttributeError):
         return "Recently updated"
 
 

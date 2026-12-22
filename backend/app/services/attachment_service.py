@@ -6,6 +6,7 @@ Manages attachment lifecycle, database persistence, storage cleanup, and orphan 
 from __future__ import annotations
 
 import json
+import logging
 import time
 import uuid
 from datetime import UTC, datetime
@@ -21,6 +22,8 @@ from app.storage import (
     get_storage_provider,
     validate_image_file,
 )
+
+logger = logging.getLogger("salvus.attachments")
 
 
 def _row_to_attachment(row: aiosqlite.Row) -> IncidentAttachmentResponse:
@@ -258,7 +261,7 @@ async def create_attachment(
         try:
             await provider.delete(upload_result.storage_key)
         except Exception:
-            pass  # Best-effort cleanup
+            logger.exception("Orphaned file %s was not removed", upload_result.storage_key)
 
         duration_ms = (time.perf_counter() - start_time) * 1000.0
         log_attachment_telemetry(
@@ -343,7 +346,7 @@ async def delete_attachment(
     try:
         await provider.delete(storage_key)
     except Exception:
-        pass
+        logger.exception("Stored file %s was not deleted", storage_key)
 
     duration_ms = (time.perf_counter() - start_time) * 1000.0
     log_attachment_telemetry(

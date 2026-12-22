@@ -359,7 +359,7 @@ class OpenMeteoAdapter(BaseAlertAdapter):
                 # Format time as HH:MM e.g. "14:00"
                 t_dt = datetime.fromisoformat(t_iso)
                 t_label = t_dt.strftime("%H:%M")
-            except Exception:
+            except (ValueError, TypeError):
                 t_label = t_iso[-5:]
 
             h_code = int(

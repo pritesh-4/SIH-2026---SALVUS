@@ -299,6 +299,7 @@ async def get_nearby_places(
             status = "OK" if places else "EMPTY"
             return places, False, PlaceFreshness.FRESH, status
         except Exception:
+            logger.exception("Nearby places provider failed")
             return [], False, PlaceFreshness.UNAVAILABLE, "PROVIDER_UNAVAILABLE"
 
     # 2. Use Master Facility Orchestrator
