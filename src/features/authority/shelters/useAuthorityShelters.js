@@ -46,7 +46,9 @@ export const useAuthorityShelters = ({ selectedIncident = null } = {}) => {
 
     const handleShelter = (updatedShelter) => {
       setLiveShelters((prev) =>
-        prev.map((s) => (s.id === updatedShelter.id ? { ...s, ...updatedShelter } : s))
+        prev.some((s) => s.id === updatedShelter.id)
+          ? prev.map((s) => (s.id === updatedShelter.id ? { ...s, ...updatedShelter } : s))
+          : [...prev, updatedShelter]
       )
     }
 

@@ -7,11 +7,19 @@ and proximity-based suitability recommendations.
 import json
 import logging
 import math
+import uuid
 from datetime import UTC, datetime
 
 import aiosqlite
 
-from app.models import PlaceProvenance, RecommendedShelterResponse, ShelterResponse
+from app.db import transaction
+from app.models import (
+    PlaceProvenance,
+    RecommendedShelterResponse,
+    ShelterCreate,
+    ShelterResponse,
+    ShelterUpdate,
+)
 from app.utils.geospatial import format_straight_line_distance, haversine_distance_km
 
 logger = logging.getLogger(__name__)
@@ -65,46 +73,77 @@ async def get_shelter_by_id(db: aiosqlite.Connection, shelter_id: str) -> Shelte
     return _row_to_shelter(row)
 
 
-async def update_shelter_occupancy(
-    db: aiosqlite.Connection,
-    shelter_id: str,
-    available_beds: int | None = None,
-    status: str | None = None,
-    supplies_status: str | None = None,
-) -> ShelterResponse | None:
-    """Update shelter available beds, occupancy rate string, or status."""
-    cursor = await db.execute("SELECT * FROM shelters WHERE id = ?", (shelter_id,))
-    row = await cursor.fetchone()
-    if not row:
-        return None
+class ShelterNameTakenError(Exception):
+    """Another shelter already has this name."""
 
-    total_beds = row["total_beds"]
-    new_avail = available_beds if available_beds is not None else row["available_beds"]
-    new_avail = max(0, min(total_beds, new_avail))  # Boundary clamping
-    new_status = status or row["status"]
-    new_supplies = supplies_status or row["supplies_status"]
 
-    # Calculate occupancy percentage mathematically from ground truth numbers
-    occupied = max(0, total_beds - new_avail)
-    occupancy_pct = int((occupied / total_beds) * 100) if total_beds > 0 else 0
-    occupancy_rate = f"{occupancy_pct}%"
-
-    if new_avail <= 0:
-        new_status = "FULL"
-    elif occupancy_pct >= 85 and new_status == "OPEN":
-        new_status = "NEAR_CAPACITY"
-
-    now = datetime.now(UTC).isoformat()
-    await db.execute(
-        """
-        UPDATE shelters
-        SET available_beds = ?, occupancy_rate = ?, supplies_status = ?,
-            status = ?, updated_at = ?
-        WHERE id = ?
-        """,
-        (new_avail, occupancy_rate, new_supplies, new_status, now, shelter_id),
+async def _require_free_name(db: aiosqlite.Connection, name: str, own_id: str) -> None:
+    cursor = await db.execute(
+        "SELECT 1 FROM shelters WHERE name = ? COLLATE NOCASE AND id != ?", (name, own_id)
     )
-    await db.commit()
+    if await cursor.fetchone():
+        raise ShelterNameTakenError(name)
+
+
+def _occupancy(total_beds: int, available_beds: int, status: str) -> tuple[str, str]:
+    """Return the occupancy rate and the status that the beds call for."""
+    percent = int((total_beds - available_beds) / total_beds * 100) if total_beds > 0 else 0
+    if status != "CLOSED":  # only a person closes or reopens a shelter
+        if available_beds <= 0:
+            status = "FULL"
+        elif percent >= 85 and status == "OPEN":
+            status = "NEAR_CAPACITY"
+    return f"{percent}%", status
+
+
+async def create_shelter(db: aiosqlite.Connection, shelter: ShelterCreate) -> ShelterResponse:
+    """Register a shelter."""
+    now = datetime.now(UTC).isoformat()
+    shelter_id = str(uuid.uuid4())
+    values = {"id": shelter_id, **shelter.model_dump(), "created_at": now, "updated_at": now}
+    if values["available_beds"] is None:
+        values["available_beds"] = shelter.total_beds
+    values["amenities"] = json.dumps(shelter.amenities)
+    values["occupancy_rate"], values["status"] = _occupancy(
+        shelter.total_beds, values["available_beds"], "OPEN"
+    )
+    async with transaction(db):
+        await _require_free_name(db, shelter.name, shelter_id)
+        await db.execute(
+            f"INSERT INTO shelters ({', '.join(values)}) VALUES (:{', :'.join(values)})", values
+        )
+    return await get_shelter_by_id(db, shelter_id)
+
+
+async def update_shelter(
+    db: aiosqlite.Connection, shelter_id: str, changes: ShelterUpdate
+) -> ShelterResponse | None:
+    """Update a shelter's beds, status or details. Fields left out stay as they are."""
+    values = changes.model_dump(mode="json", exclude_none=True, exclude={"actor"})
+    async with transaction(db):
+        current = await get_shelter_by_id(db, shelter_id)
+        if not current:
+            return None
+        if changes.name:
+            await _require_free_name(db, changes.name, shelter_id)
+
+        total = values.get("total_beds", current.total_beds)
+        # When only the total changes, the people already there stay
+        free = values.get("available_beds", current.available_beds + total - current.total_beds)
+        free = max(0, min(total, free))
+        # New bed numbers decide between OPEN, NEAR_CAPACITY and FULL again. Other edits keep it.
+        beds_changed = "total_beds" in values or "available_beds" in values
+        reopen = beds_changed and current.status != "CLOSED"
+        status = values.get("status") or ("OPEN" if reopen else current.status)
+        values["available_beds"] = free
+        values["occupancy_rate"], values["status"] = _occupancy(total, free, status)
+        if "amenities" in values:
+            values["amenities"] = json.dumps(values["amenities"])
+        values["updated_at"] = datetime.now(UTC).isoformat()
+        await db.execute(
+            f"UPDATE shelters SET {', '.join(f'{c} = :{c}' for c in values)} WHERE id = :id",
+            {**values, "id": shelter_id},
+        )
     return await get_shelter_by_id(db, shelter_id)
 
 

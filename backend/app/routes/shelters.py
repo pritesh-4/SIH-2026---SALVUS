@@ -2,9 +2,10 @@
 
 Endpoints:
     GET    /api/shelters                 — List all shelters (Public/Citizen)
+    POST   /api/shelters                 — Register a shelter (Authority only)
     GET    /api/shelters/recommendations — Recommended shelters for a location (Public)
     GET    /api/shelters/{id}            — Get single shelter by ID
-    PATCH  /api/shelters/{id}            — Update occupancy or status (Authority only)
+    PATCH  /api/shelters/{id}            — Update beds, status or details (Authority only)
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from app.auth.jwt_handler import AuthenticatedUser
 from app.db import get_database
 from app.errors import api_error
 from app.models import (
+    ShelterCreate,
     ShelterListResponse,
     ShelterRecommendationListResponse,
     ShelterSingleResponse,
@@ -33,6 +35,24 @@ async def list_shelters():
     db = await get_database()
     shelters = await shelter_service.get_all_shelters(db)
     return ShelterListResponse(data=shelters, count=len(shelters))
+
+
+def _name_taken() -> Exception:
+    return api_error(409, "SHELTER_NAME_TAKEN", "Another shelter already has this name.")
+
+
+@router.post("", status_code=201, response_model=ShelterSingleResponse)
+async def create_shelter(
+    payload: ShelterCreate, user: AuthenticatedUser = Depends(require_authority)
+):
+    """Register a shelter, so that citizens nearby are sent to it."""
+    db = await get_database()
+    try:
+        shelter = await shelter_service.create_shelter(db, payload)
+    except shelter_service.ShelterNameTakenError as e:
+        raise _name_taken() from e
+    await emit_shelter_updated(shelter)
+    return ShelterSingleResponse(data=shelter)
 
 
 @router.get("/recommendations", response_model=ShelterRecommendationListResponse)
@@ -78,15 +98,12 @@ async def update_shelter(
     payload: ShelterUpdate,
     user: AuthenticatedUser = Depends(require_authority),
 ):
-    """Update shelter bed availability or supplies status (Authority only)."""
+    """Update a shelter's beds, status or details (Authority only)."""
     db = await get_database()
-    shelter = await shelter_service.update_shelter_occupancy(
-        db,
-        shelter_id,
-        available_beds=payload.available_beds,
-        status=payload.status.value if payload.status else None,
-        supplies_status=payload.supplies_status,
-    )
+    try:
+        shelter = await shelter_service.update_shelter(db, shelter_id, payload)
+    except shelter_service.ShelterNameTakenError as e:
+        raise _name_taken() from e
     if not shelter:
         raise api_error(404, "SHELTER_NOT_FOUND", f"No shelter found with ID '{shelter_id}'.")
 

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
+
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 class ResponderStatus(StrEnum):
@@ -22,6 +25,32 @@ class ResponderCapability(StrEnum):
     STRETCHER_TEAM = "STRETCHER_TEAM"
     DEBRIS_CLEAR = "DEBRIS_CLEAR"
     HAZMAT = "HAZMAT"
+
+
+class ResponderCreate(BaseModel):
+    """Payload for adding a unit to the fleet. The position is its base until GPS reports."""
+
+    unit_name: ShortText
+    team_lead: ShortText
+    vehicle_type: ShortText
+    capability: ResponderCapability
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    radio_channel: ShortText
+    max_capacity: int = Field(default=6, ge=1, le=1000)
+
+
+class ResponderUpdate(BaseModel):
+    """Corrections to a unit's details. Its status and missions have their own routes."""
+
+    unit_name: ShortText | None = None
+    team_lead: ShortText | None = None
+    vehicle_type: ShortText | None = None
+    capability: ResponderCapability | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    radio_channel: ShortText | None = None
+    max_capacity: int | None = Field(default=None, ge=1, le=1000)
 
 
 class ResponderStatusUpdate(BaseModel):

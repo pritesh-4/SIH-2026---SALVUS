@@ -2,8 +2,10 @@
 
 Endpoints:
     GET    /api/responders                     — List all active responders
+    POST   /api/responders                     — Add a unit to the fleet (Authority)
     GET    /api/responders/candidates/{inc_id} — Ranked candidates with routes (Authority)
     GET    /api/responders/{id}                — Get single responder by ID
+    PATCH  /api/responders/{id}                — Correct a unit's details (Authority)
     PATCH  /api/responders/{id}/status         — Report unit status (RBAC)
     POST   /api/responders/{id}/assign         — Atomically assign responder (Authority)
     POST   /api/responders/{id}/lifecycle      — Advance responder journey (RBAC)
@@ -30,14 +32,19 @@ from app.models import (
     CandidateGenerationResponse,
     ResponderAssignmentRequest,
     ResponderCandidateListResponse,
+    ResponderCreate,
     ResponderLifecycleAdvanceRequest,
     ResponderListResponse,
     ResponderLocationUpdate,
     ResponderReassignRequest,
     ResponderSingleResponse,
     ResponderStatusUpdate,
+    ResponderUpdate,
 )
-from app.realtime.socket_manager import emit_responder_location_updated
+from app.realtime.socket_manager import (
+    emit_responder_location_updated,
+    emit_responder_status_changed,
+)
 from app.services import (
     candidate_generation,
     incident_service,
@@ -58,6 +65,24 @@ async def get_responders(user: AuthenticatedUser = Depends(require_responder)):
     if not user.is_authority:
         responders = [r for r in responders if r.id == user.scoped_responder_id]
     return ResponderListResponse(data=responders, count=len(responders))
+
+
+def _name_taken() -> Exception:
+    return api_error(409, "UNIT_NAME_TAKEN", "Another unit already has this name.")
+
+
+@router.post("", status_code=201, response_model=ResponderSingleResponse)
+async def create_responder(
+    payload: ResponderCreate, user: AuthenticatedUser = Depends(require_authority)
+):
+    """Add a rescue unit to the fleet. Its login is created through /api/users."""
+    db = await get_database()
+    try:
+        unit = await responder_service.create_responder(db, payload)
+    except responder_service.UnitNameTakenError as e:
+        raise _name_taken() from e
+    await emit_responder_status_changed(unit)
+    return ResponderSingleResponse(data=unit)
 
 
 @router.get("/candidate-pool/{incident_id}", response_model=CandidateGenerationResponse)
@@ -249,6 +274,24 @@ async def get_responder(
     if not resp:
         raise responder_not_found(responder_id)
     return ResponderSingleResponse(data=resp)
+
+
+@router.patch("/{responder_id}", response_model=ResponderSingleResponse)
+async def update_responder(
+    responder_id: str,
+    payload: ResponderUpdate,
+    user: AuthenticatedUser = Depends(require_authority),
+):
+    """Correct a unit's details. To take it out of service, set its status to OFFLINE."""
+    db = await get_database()
+    try:
+        unit = await responder_service.update_responder(db, responder_id, payload)
+    except responder_service.UnitNameTakenError as e:
+        raise _name_taken() from e
+    if not unit:
+        raise responder_not_found(responder_id)
+    await emit_responder_status_changed(unit)
+    return ResponderSingleResponse(data=unit)
 
 
 @router.patch("/{responder_id}/status", response_model=ResponderSingleResponse)

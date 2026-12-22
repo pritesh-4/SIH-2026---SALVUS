@@ -97,6 +97,7 @@ from app.models.profile import (
 from app.models.responder import (
     ResponderAssignmentRequest,
     ResponderCapability,
+    ResponderCreate,
     ResponderLifecycleAdvanceRequest,
     ResponderListResponse,
     ResponderLocationUpdate,
@@ -105,6 +106,7 @@ from app.models.responder import (
     ResponderSingleResponse,
     ResponderStatus,
     ResponderStatusUpdate,
+    ResponderUpdate,
 )
 from app.models.routing import (
     RouteProfile,
@@ -116,6 +118,7 @@ from app.models.routing import (
 )
 from app.models.shelter import (
     RecommendedShelterResponse,
+    ShelterCreate,
     ShelterListResponse,
     ShelterRecommendationListResponse,
     ShelterResponse,
@@ -137,6 +140,9 @@ from app.models.weather import (
 )
 
 __all__ = [
+    "ResponderCreate",
+    "ResponderUpdate",
+    "ShelterCreate",
     "AIState",
     "AITriageAssessment",
     "AITriageSingleResponse",

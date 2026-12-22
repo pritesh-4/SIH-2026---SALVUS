@@ -1,4 +1,4 @@
-"""Response units: lookups, GPS position and ranked candidates.
+"""Response units: fleet setup, lookups, GPS position and ranked candidates.
 
 Mission changes go through mission_service.
 """
@@ -6,13 +6,17 @@ Mission changes go through mission_service.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import UTC, datetime
 
 import aiosqlite
 
+from app.db import transaction
 from app.models import (
     CandidateResponderResponse,
+    ResponderCreate,
     ResponderResponse,
+    ResponderUpdate,
 )
 from app.services.allocation_engine import rank_and_explain_candidates
 from app.services.incident_service import get_incident_by_id
@@ -58,6 +62,53 @@ async def get_responder_by_id(
     if not row:
         return None
     return _row_to_responder(row)
+
+
+class UnitNameTakenError(Exception):
+    """Another unit already has this name."""
+
+
+async def _require_free_name(db: aiosqlite.Connection, name: str, own_id: str) -> None:
+    cursor = await db.execute(
+        "SELECT 1 FROM responders WHERE unit_name = ? COLLATE NOCASE AND id != ?", (name, own_id)
+    )
+    if await cursor.fetchone():
+        raise UnitNameTakenError(name)
+
+
+async def create_responder(db: aiosqlite.Connection, unit: ResponderCreate) -> ResponderResponse:
+    """Add a unit to the fleet, ready to be sent."""
+    now = datetime.now(UTC).isoformat()
+    unit_id = str(uuid.uuid4())
+    values = {
+        "id": unit_id,
+        **unit.model_dump(mode="json"),
+        "last_seen": now,
+        "created_at": now,
+        "updated_at": now,
+    }
+    async with transaction(db):
+        await _require_free_name(db, unit.unit_name, unit_id)
+        await db.execute(
+            f"INSERT INTO responders ({', '.join(values)}) VALUES (:{', :'.join(values)})", values
+        )
+    return await get_responder_by_id(db, unit_id)
+
+
+async def update_responder(
+    db: aiosqlite.Connection, responder_id: str, changes: ResponderUpdate
+) -> ResponderResponse | None:
+    """Correct a unit's details. Fields left out stay as they are."""
+    values = changes.model_dump(mode="json", exclude_none=True)
+    values["updated_at"] = datetime.now(UTC).isoformat()
+    async with transaction(db):
+        if changes.unit_name:
+            await _require_free_name(db, changes.unit_name, responder_id)
+        await db.execute(
+            f"UPDATE responders SET {', '.join(f'{c} = :{c}' for c in values)} WHERE id = :id",
+            {**values, "id": responder_id},
+        )
+    return await get_responder_by_id(db, responder_id)
 
 
 async def update_responder_location(

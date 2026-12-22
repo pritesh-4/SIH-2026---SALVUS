@@ -57,7 +57,9 @@ export const useAuthorityFleet = ({ selectedIncident = null, onIncidentRefetch =
 
     const handleResponderStatus = (updatedResp) => {
       setLiveResponders((prev) =>
-        prev.map((r) => (r.id === updatedResp.id ? { ...r, ...updatedResp } : r))
+        prev.some((r) => r.id === updatedResp.id)
+          ? prev.map((r) => (r.id === updatedResp.id ? { ...r, ...updatedResp } : r))
+          : [...prev, updatedResp]
       )
       setSelectedResponderDetail((prev) =>
         prev && prev.id === updatedResp.id ? { ...prev, ...updatedResp } : prev

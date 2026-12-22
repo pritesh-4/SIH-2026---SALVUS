@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.place import PlaceProvenance
+from app.models.responder import ShortText
 
 
 class ShelterStatus(StrEnum):
@@ -16,12 +17,37 @@ class ShelterStatus(StrEnum):
     CLOSED = "CLOSED"
 
 
-class ShelterUpdate(BaseModel):
-    """Payload for updating shelter beds / occupancy status."""
+class ShelterCreate(BaseModel):
+    """Payload for registering a shelter. Every bed is free unless stated otherwise."""
 
+    name: ShortText
+    address: ShortText
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    total_beds: int = Field(ge=1, le=1_000_000)
+    available_beds: int | None = Field(default=None, ge=0)
+    supplies_status: ShortText = "ADEQUATE"
+    amenities: list[ShortText] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def _beds_add_up(self):
+        if self.available_beds is not None and self.available_beds > self.total_beds:
+            raise ValueError("available_beds cannot be more than total_beds.")
+        return self
+
+
+class ShelterUpdate(BaseModel):
+    """Payload for updating a shelter's beds, status or details."""
+
+    name: ShortText | None = None
+    address: ShortText | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    total_beds: int | None = Field(default=None, ge=1, le=1_000_000)
+    amenities: list[ShortText] | None = Field(default=None, max_length=50)
     available_beds: int | None = None
     status: ShelterStatus | None = None
-    supplies_status: str | None = None
+    supplies_status: ShortText | None = None
     actor: str = Field(default="authority", max_length=200)
 
 

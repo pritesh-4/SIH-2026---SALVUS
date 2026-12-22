@@ -327,8 +327,29 @@ Transitions assignment along its milestone progression (`PROPOSED` $\rightarrow$
 
 Lists all active disaster response craft, ambulances, and specialized teams.
 
-- **Auth:** None (Public / Command Console)
+- **Auth:** `AUTHORITY` sees the whole fleet, `RESPONDER` only their own unit.
 - **Response (200 OK):** `ResponderListResponse` (`data: ResponderResponse[]`, `count: int`).
+
+---
+
+### `POST /api/responders`
+
+Adds a rescue unit, ready to be sent. Create its login afterwards with `POST /api/users`.
+
+- **Auth:** `AUTHORITY` role.
+- **Body:** `unit_name`, `team_lead`, `vehicle_type`, `capability` (`FLOOD_BOAT`, `AMBULANCE`, `STRETCHER_TEAM`, `DEBRIS_CLEAR`, `HAZMAT`), `latitude`, `longitude`, `radio_channel`, and optional `max_capacity` (6).
+- **Response:** `201 Created`, `ResponderSingleResponse`. `409` `UNIT_NAME_TAKEN` when another unit has the name.
+- **Socket Emission:** `responder.status_changed` to `authorities`.
+
+---
+
+### `PATCH /api/responders/{id}`
+
+Corrects any of the fields above. Missions are not affected. Units are not deleted, because their mission history would go with them: set the status to `OFFLINE` instead.
+
+- **Auth:** `AUTHORITY` role.
+- **Errors:** `404` `RESPONDER_NOT_FOUND`, `409` `UNIT_NAME_TAKEN`.
+- **Socket Emission:** `responder.status_changed` to `authorities`, and to the incident room during a mission.
 
 ---
 
@@ -509,11 +530,22 @@ Lists all registered evacuation shelters, bed occupancies, and supply statuses.
 
 ---
 
+### `POST /api/shelters`
+
+Registers a shelter.
+
+- **Auth:** `AUTHORITY` role.
+- **Body:** `name`, `address`, `latitude`, `longitude`, `total_beds`, and optional `available_beds` (all free), `supplies_status` (`ADEQUATE`), `amenities`.
+- **Response:** `201 Created`, `ShelterSingleResponse`. `409` `SHELTER_NAME_TAKEN` when another shelter has the name.
+- **Socket Emission:** `shelter.updated` to `authorities`.
+
+---
+
 ### `PATCH /api/shelters/{id}`
 
-Updates bed intake, occupancy percentage, or supplies readiness status.
+Updates beds, `status`, `supplies_status`, or any field above. When the beds change, `FULL` and `NEAR_CAPACITY` are worked out from them. `CLOSED` stays until an authority sets another status. When only `total_beds` changes, the number of people inside stays the same.
 
-- **Auth:** `AUTHORITY` or `SYSTEM` role.
+- **Auth:** `AUTHORITY` role.
 - **Socket Emission:** `shelter.updated` $\rightarrow$ `authorities`.
 
 ---
