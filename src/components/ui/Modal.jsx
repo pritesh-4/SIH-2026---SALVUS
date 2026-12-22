@@ -116,7 +116,7 @@ export const Modal = ({
       <div
         ref={modalRef}
         tabIndex={-1}
-        className={`bg-salvus-surface border border-salvus-border rounded-2xl w-full p-6 sm:p-7 shadow-xl relative text-salvus-text-primary outline-none ${
+        className={`flex max-h-[calc(100dvh-2rem)] flex-col bg-salvus-surface border border-salvus-border rounded-2xl w-full p-6 sm:p-7 shadow-xl relative text-salvus-text-primary outline-none ${
           sizeClasses[size] || sizeClasses.md
         } ${className}`}
       >
@@ -149,7 +149,7 @@ export const Modal = ({
         )}
 
         {/* Content */}
-        <div className="py-4 space-y-4 max-h-[75vh] overflow-y-auto">{children}</div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4">{children}</div>
 
         {/* Footer */}
         {footer && (

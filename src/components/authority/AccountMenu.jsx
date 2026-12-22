@@ -1,11 +1,11 @@
-import { CircleUserRound, FlaskConical, LogOut } from 'lucide-react'
+import { CircleUserRound, FlaskConical, KeyRound, LogOut } from 'lucide-react'
 import { usePopover } from '../../hooks/usePopover'
 import { ThemeToggle } from '../ui'
 
 const ITEM =
   'flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-salvus-text-primary hover:bg-salvus-surface-hover'
 
-export const AccountMenu = ({ name, onOpenDemoTools = null, onSignOut }) => {
+export const AccountMenu = ({ name, onOpenDemoTools = null, onChangePassword, onSignOut }) => {
   const { isOpen, close, toggle, rootRef, triggerRef } = usePopover()
 
   return (
@@ -45,6 +45,17 @@ export const AccountMenu = ({ name, onOpenDemoTools = null, onSignOut }) => {
                 Demo tools
               </button>
             )}
+            <button
+              type="button"
+              className={ITEM}
+              onClick={() => {
+                close()
+                onChangePassword()
+              }}
+            >
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              Change password
+            </button>
             <button type="button" className={ITEM} onClick={onSignOut}>
               <LogOut className="h-4 w-4" aria-hidden="true" />
               Sign out

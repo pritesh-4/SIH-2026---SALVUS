@@ -78,6 +78,8 @@ export const SalvusLeafletMap = ({
   autoFocusSelected = true,
   fitPoints = null, // [[lat, lng], ...] framed once, when the first points arrive
   fitSignal = 0, // raise it to frame fitPoints again
+  pickedPoint = null, // { lat, lng } chosen in a form
+  onPickPoint = null, // called with { lat, lng } when the map is tapped
   label = 'Map',
 }) => {
   const mapContainerRef = useRef(null)
@@ -517,7 +519,35 @@ export const SalvusLeafletMap = ({
   ])
 
   // ---------------------------------------------------------------------------
-  // 6. Auto Focus Selected Incident
+  // 6. Choosing a point, for forms
+  // ---------------------------------------------------------------------------
+  const onPickPointRef = useRef(onPickPoint)
+  useEffect(() => {
+    onPickPointRef.current = onPickPoint
+  }, [onPickPoint])
+  useEffect(() => {
+    // The map must not slide away under the finger that just chose a point
+    mapInstanceRef.current?.on('click', ({ latlng }) => {
+      if (!onPickPointRef.current) return
+      userInteractedRef.current = true
+      onPickPointRef.current(latlng)
+    })
+  }, [])
+
+  const pickedLat = pickedPoint?.lat ?? null
+  const pickedLng = pickedPoint?.lng ?? null
+  useEffect(() => {
+    const map = mapInstanceRef.current
+    if (!map || pickedLat === null || pickedLng === null) return
+    const marker = L.marker([pickedLat, pickedLng], {
+      icon: pinIcon(32, { icon: 'place', tone: 'accent', selected: true }),
+      title: 'Chosen position',
+    }).addTo(map)
+    return () => marker.remove()
+  }, [pickedLat, pickedLng])
+
+  // ---------------------------------------------------------------------------
+  // 7. Auto Focus Selected Incident
   // ---------------------------------------------------------------------------
   useEffect(() => {
     if (!selectedIncidentId) focusedIncidentRef.current = null

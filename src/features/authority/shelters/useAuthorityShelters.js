@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { fetchShelters, updateShelterOccupancy } from '../../../services/api'
+import { createShelter, fetchShelters, updateShelter } from '../../../services/api'
 import { authorityData } from '../../../data/authority/authorityMock'
 import { subscribeToEvent } from '../../../lib/realtime/socket'
 import { calculateDistanceKm } from '../incidents/incidentUtils'
@@ -12,6 +12,17 @@ export const useAuthorityShelters = ({ selectedIncident = null } = {}) => {
     isDemoModeActive() ? 'SIMULATED' : 'LIVE'
   )
   const [lastSynchronizedAt, setLastSynchronizedAt] = useState(null)
+
+  /** Take over the server's copy of a shelter, known or new */
+  const putShelter = useCallback(
+    (shelter) =>
+      setLiveShelters((prev) =>
+        prev.some((s) => s.id === shelter.id)
+          ? prev.map((s) => (s.id === shelter.id ? { ...s, ...shelter } : s))
+          : [...prev, shelter]
+      ),
+    []
+  )
 
   // ---------------------------------------------------------------------------
   // 1. Initial Load & Refresh (Enforce Server Truth)
@@ -44,27 +55,22 @@ export const useAuthorityShelters = ({ selectedIncident = null } = {}) => {
       init()
     }
 
-    const handleShelter = (updatedShelter) => {
-      setLiveShelters((prev) =>
-        prev.some((s) => s.id === updatedShelter.id)
-          ? prev.map((s) => (s.id === updatedShelter.id ? { ...s, ...updatedShelter } : s))
-          : [...prev, updatedShelter]
-      )
-    }
-
-    const unsub = subscribeToEvent('shelter.updated', handleShelter)
+    const unsub = subscribeToEvent('shelter.updated', putShelter)
 
     return () => {
       isMounted = false
       unsub()
     }
-  }, [loadShelters])
+  }, [loadShelters, putShelter])
 
   // ---------------------------------------------------------------------------
   // 2. Computed Values
   // ---------------------------------------------------------------------------
   const totalBedsAvailable = useMemo(
-    () => liveShelters.reduce((acc, s) => acc + (s.available_beds ?? s.availableBeds ?? 0), 0),
+    () =>
+      liveShelters
+        .filter((s) => s.status !== 'CLOSED')
+        .reduce((acc, s) => acc + (s.available_beds ?? s.availableBeds ?? 0), 0),
     [liveShelters]
   )
 
@@ -125,27 +131,27 @@ export const useAuthorityShelters = ({ selectedIncident = null } = {}) => {
   // ---------------------------------------------------------------------------
   // 3. Actions
   // ---------------------------------------------------------------------------
-  const adjustBeds = useCallback(async (shelterId, currentAvail, delta) => {
-    const newAvail = Math.max(0, currentAvail + delta)
-    const result = await updateShelterOccupancy(shelterId, newAvail)
-    if (result.success && result.data) {
-      setLiveShelters((prev) =>
-        prev.map((s) => (s.id === shelterId ? { ...s, ...result.data } : s))
-      )
-    }
-    return result
-  }, [])
+  const keep = useCallback(
+    async (request) => {
+      const result = await request
+      if (result.success && result.data) putShelter(result.data)
+      return result
+    },
+    [putShelter]
+  )
+  const addShelter = useCallback((shelter) => keep(createShelter(shelter)), [keep])
+  const editShelter = useCallback((id, changes) => keep(updateShelter(id, changes)), [keep])
 
   return {
     liveShelters,
-    setLiveShelters,
     isLoadingShelters,
     shelterDataMode,
     lastSynchronizedAt,
     totalBedsAvailable,
     shelterMapPoints,
     candidateShelters,
-    adjustBeds,
+    addShelter,
+    editShelter,
     loadShelters,
   }
 }

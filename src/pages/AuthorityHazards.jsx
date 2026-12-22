@@ -1,17 +1,15 @@
 import { useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { Link, useOutletContext } from 'react-router-dom'
 import { AuthorityPage } from '../components/authority/AuthorityPage'
 import { Badge, Button, Card, EmptyState, LoadingState } from '../components/ui'
+import { groupHazards } from '../features/authority/intelligence/hazardGroups'
 
 const SEVERITY = {
   CRITICAL: { label: 'Critical', variant: 'critical' },
   WARNING: { label: 'Warning', variant: 'warning' },
 }
 
-// The most serious first, the rest behind one button
 const SHORT_LIST = 5
-const RANK = { CRITICAL: 0, WARNING: 1 }
-const rankOf = (hazard) => RANK[hazard.severity] ?? 2
 
 const Section = ({ title, count = null, children }) => (
   <section className="mt-8">
@@ -25,11 +23,60 @@ const Section = ({ title, count = null, children }) => (
   </section>
 )
 
-export const AuthorityHazards = () => {
-  const { situation } = useOutletContext()
-  const { situationSummary: summary, liveHazards: hazards, incidentClusters: groups } = situation
+const until = (time) =>
+  time && !isNaN(new Date(time))
+    ? `Until ${new Date(time).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`
+    : null
+
+const Warnings = ({ hazards, limit }) => {
   const [showsAll, setShowsAll] = useState(false)
-  const sorted = [...hazards].sort((a, b) => rankOf(a) - rankOf(b))
+  return (
+    <Card padding="none">
+      <ul className="divide-y divide-salvus-border">
+        {(showsAll ? hazards : hazards.slice(0, limit)).map((hazard) => {
+          const severity = SEVERITY[hazard.severity] || { label: 'Watch', variant: 'neutral' }
+          return (
+            <li key={hazard.id} className="p-4">
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="font-semibold">{hazard.title}</h3>
+                <Badge variant={severity.variant}>{severity.label}</Badge>
+              </div>
+              <p className="mt-1 max-w-prose text-sm text-salvus-text-secondary">
+                {hazard.description}
+              </p>
+              <p className="mt-1 text-sm text-salvus-text-muted">
+                {[hazard.source && `Source: ${hazard.source}`, until(hazard.expires_at)]
+                  .filter(Boolean)
+                  .join('. ')}
+              </p>
+            </li>
+          )
+        })}
+      </ul>
+      {hazards.length > limit && (
+        <div className="border-t border-salvus-border p-2">
+          <Button
+            variant="quiet"
+            fullWidth
+            aria-expanded={showsAll}
+            onClick={() => setShowsAll(!showsAll)}
+          >
+            {showsAll ? 'Show fewer' : `Show all ${hazards.length}`}
+          </Button>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+export const AuthorityHazards = () => {
+  const { situation, fleet, shelters } = useOutletContext()
+  const { situationSummary: summary, liveHazards: hazards, incidentClusters: groups } = situation
+  const [showsElsewhere, setShowsElsewhere] = useState(false)
+  const { near, elsewhere } = groupHazards(hazards, [
+    ...fleet.liveResponders,
+    ...shelters.liveShelters,
+  ])
   const isLoading = situation.isRefreshingSituation && !summary && !hazards.length
 
   return (
@@ -62,62 +109,54 @@ export const AuthorityHazards = () => {
                 ))}
               </ul>
             )}
+            {summary?.provider?.startsWith('gemini') && (
+              <p className="mt-3 text-sm text-salvus-text-muted">
+                AI wrote the first paragraph from the live numbers. Check it before you act on it.
+              </p>
+            )}
           </Card>
 
-          <Section title="Warnings" count={hazards.length}>
-            {hazards.length ? (
-              <Card padding="none">
-                <ul className="divide-y divide-salvus-border">
-                  {(showsAll ? sorted : sorted.slice(0, SHORT_LIST)).map((hazard) => {
-                    const severity = SEVERITY[hazard.severity] || {
-                      label: 'Watch',
-                      variant: 'neutral',
-                    }
-                    return (
-                      <li key={hazard.id} className="p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <h3 className="font-semibold">{hazard.title}</h3>
-                          <Badge variant={severity.variant}>{severity.label}</Badge>
-                        </div>
-                        <p className="mt-1 max-w-prose text-sm text-salvus-text-secondary">
-                          {hazard.description}
-                        </p>
-                        {hazard.source && (
-                          <p className="mt-1 text-sm text-salvus-text-muted">
-                            Source: {hazard.source}
-                          </p>
-                        )}
-                      </li>
-                    )
-                  })}
-                </ul>
-                {hazards.length > SHORT_LIST && (
-                  <div className="border-t border-salvus-border p-2">
-                    <Button
-                      variant="ghost"
-                      fullWidth
-                      aria-expanded={showsAll}
-                      onClick={() => setShowsAll(!showsAll)}
-                    >
-                      {showsAll ? 'Show fewer' : `Show all ${hazards.length}`}
-                    </Button>
-                  </div>
-                )}
-              </Card>
+          <Section title="Warnings near your units and shelters" count={near.length}>
+            {near.length ? (
+              <Warnings hazards={near} limit={SHORT_LIST} />
             ) : (
-              <EmptyState title="No warnings listed" />
+              <EmptyState
+                title={hazards.length ? 'No warnings nearby' : 'No warnings listed'}
+                description="Warnings within 100 km, or that reach you from further away, appear here."
+              />
             )}
           </Section>
+
+          {elsewhere.length > 0 && (
+            <Section title="Warnings elsewhere" count={elsewhere.length}>
+              {showsElsewhere ? (
+                <Warnings hazards={elsewhere} limit={elsewhere.length} />
+              ) : (
+                <Button variant="secondary" onClick={() => setShowsElsewhere(true)}>
+                  Show warnings elsewhere
+                </Button>
+              )}
+            </Section>
+          )}
 
           <Section title="Places with many reports" count={groups.length}>
             {groups.length ? (
               <Card padding="none">
                 <ul className="divide-y divide-salvus-border">
                   {groups.map((group) => (
-                    <li key={group.cluster_id} className="flex justify-between gap-4 p-4 text-sm">
+                    <li
+                      key={group.cluster_id}
+                      className="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 text-sm"
+                    >
                       <span className="font-medium">{group.cluster_name}</span>
-                      <span className="shrink-0 tabular-nums text-salvus-text-secondary">
+                      <span className="flex items-center gap-4 tabular-nums text-salvus-text-secondary">
                         {group.incident_count} reports, {group.critical_count} critical
+                        <Link
+                          to={`/authority?incident=${group.incident_ids[0]}`}
+                          className="inline-flex min-h-11 items-center font-medium text-salvus-info-text underline underline-offset-2"
+                        >
+                          Open the first
+                        </Link>
                       </span>
                     </li>
                   ))}

@@ -112,5 +112,5 @@ Where:
 To prevent directing citizens or responders to compromised evacuation facilities:
 
 1. **Hazard Distance Check:** `haversine_distance_km` computes spatial distance between each shelter and all active hazard signals.
-2. **Warning Threshold:** If an active hazard (e.g. severe surge inundation or downed high-voltage lines) is within $1.5\text{ km}$ of a shelter, `useAuthorityShelters.js` raises a prominent `HAZARD PROXIMITY ALERT` on the shelter card.
+2. **Warning Threshold:** A critical hazard or warning whose centre is within half its radius of a shelter (0.6 km at least) marks that shelter "Near a hazard" on the Shelters page (`ShelterTable.jsx`).
 3. **Evacuation Rerouting:** Coordinators are warned to pause new intakes and divert upcoming ambulances to secondary shelter hubs.

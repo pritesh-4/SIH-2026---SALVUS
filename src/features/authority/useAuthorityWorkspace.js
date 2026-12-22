@@ -35,7 +35,7 @@ export const useAuthorityWorkspace = () => {
   const shelters = useAuthorityShelters({ selectedIncident })
   const situation = useSituationIntelligence()
 
-  const [isServerDemo, setIsServerDemo] = useState(false)
+  const [isServerDemo, setIsServerDemo] = useState(null) // null: not known yet
   useEffect(() => {
     fetchDemoMode().then(setIsServerDemo)
   }, [])

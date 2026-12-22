@@ -100,7 +100,7 @@ Every major feature in Salvus is built to answer four fundamental operational qu
 - **WHEN:** Continuously during crisis monitoring and active mission tracking.
 - **WHAT DECISION DOES IT ENABLE:** Visualizes live transit progress, detects bottleneck intersections, and calculates accurate ETAs using OSRM with resilient offline corridor fallbacks.
 
-### 4.6 Shelter Logistics & Safe Intake Routing (`ShelterPanel.jsx`, `AreaMapCard.jsx`)
+### 4.6 Shelter Logistics & Safe Intake Routing (`ShelterTable.jsx`, `AreaMapCard.jsx`)
 
 - **WHO:** Displaced citizens and evacuation coordinators.
 - **WHY:** Evacuating to a full or unequipped shelter leads to secondary displacement during storms.

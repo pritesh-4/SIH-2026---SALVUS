@@ -87,7 +87,6 @@ export const useSituationIntelligence = () => {
     isRefreshingSituation,
     lastSynchronizedAt,
     dataProvenance,
-    setDataProvenance,
     loadSituationIntelligence,
   }
 }

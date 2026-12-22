@@ -3,6 +3,8 @@ import {
   fetchResponders,
   updateResponderStatus as apiUpdateResponderStatus,
   advanceResponderLifecycle as apiAdvanceResponderLifecycle,
+  createResponder,
+  updateResponder,
 } from '../../../services/api'
 import { authorityData } from '../../../data/authority/authorityMock'
 import { subscribeToEvent } from '../../../lib/realtime/socket'
@@ -15,9 +17,17 @@ export const useAuthorityFleet = ({ selectedIncident = null, onIncidentRefetch =
     isDemoModeActive() ? 'SIMULATED' : 'LIVE'
   )
   const [lastSynchronizedAt, setLastSynchronizedAt] = useState(null)
-  const [fleetCapabilityFilter, setFleetCapabilityFilter] = useState('all')
-  const [fleetStatusFilter, setFleetStatusFilter] = useState('all')
-  const [selectedResponderDetail, setSelectedResponderDetail] = useState(null)
+
+  /** Take over the server's copy of a unit, known or new */
+  const putUnit = useCallback(
+    (unit) =>
+      setLiveResponders((prev) =>
+        prev.some((r) => r.id === unit.id)
+          ? prev.map((r) => (r.id === unit.id ? { ...r, ...unit } : r))
+          : [...prev, unit]
+      ),
+    []
+  )
 
   // ---------------------------------------------------------------------------
   // 1. Initial Load & Refresh (Enforce Server Truth)
@@ -55,23 +65,9 @@ export const useAuthorityFleet = ({ selectedIncident = null, onIncidentRefetch =
       init()
     }
 
-    const handleResponderStatus = (updatedResp) => {
-      setLiveResponders((prev) =>
-        prev.some((r) => r.id === updatedResp.id)
-          ? prev.map((r) => (r.id === updatedResp.id ? { ...r, ...updatedResp } : r))
-          : [...prev, updatedResp]
-      )
-      setSelectedResponderDetail((prev) =>
-        prev && prev.id === updatedResp.id ? { ...prev, ...updatedResp } : prev
-      )
-    }
-
     const handleResponderLocation = (updatedResp) => {
       setLiveResponders((prev) =>
         prev.map((r) => (r.id === updatedResp.id ? { ...r, ...updatedResp } : r))
-      )
-      setSelectedResponderDetail((prev) =>
-        prev && prev.id === updatedResp.id ? { ...prev, ...updatedResp } : prev
       )
     }
 
@@ -86,7 +82,7 @@ export const useAuthorityFleet = ({ selectedIncident = null, onIncidentRefetch =
       }
     }
 
-    const unsub1 = subscribeToEvent('responder.status_changed', handleResponderStatus)
+    const unsub1 = subscribeToEvent('responder.status_changed', putUnit)
     const unsub2 = subscribeToEvent('responder.location_updated', handleResponderLocation)
     const unsub3 = subscribeToEvent('assignment.created', handleAssignment)
     const unsub4 = subscribeToEvent('assignment.status_changed', handleAssignment)
@@ -98,19 +94,11 @@ export const useAuthorityFleet = ({ selectedIncident = null, onIncidentRefetch =
       unsub3()
       unsub4()
     }
-  }, [loadFleet])
+  }, [loadFleet, putUnit])
 
   // ---------------------------------------------------------------------------
   // 2. Computed Values
   // ---------------------------------------------------------------------------
-  const filteredFleet = useMemo(() => {
-    return liveResponders.filter((r) => {
-      if (fleetCapabilityFilter !== 'all' && r.capability !== fleetCapabilityFilter) return false
-      if (fleetStatusFilter !== 'all' && r.status !== fleetStatusFilter) return false
-      return true
-    })
-  }, [liveResponders, fleetCapabilityFilter, fleetStatusFilter])
-
   const responderMapPoints = useMemo(() => {
     return liveResponders
       .filter(
@@ -140,54 +128,44 @@ export const useAuthorityFleet = ({ selectedIncident = null, onIncidentRefetch =
   // ---------------------------------------------------------------------------
   // 3. Actions
   // ---------------------------------------------------------------------------
-  const updateStatus = useCallback(
-    async (responderId, status) => {
-      const result = await apiUpdateResponderStatus(responderId, status)
-      if (result.success && result.data) {
-        setLiveResponders((prev) =>
-          prev.map((r) => (r.id === responderId ? { ...r, ...result.data } : r))
-        )
-        setSelectedResponderDetail((prev) =>
-          prev && prev.id === responderId ? { ...prev, ...result.data } : prev
-        )
-      } else {
-        await loadFleet()
-      }
+  const keep = useCallback(
+    async (request) => {
+      const result = await request
+      if (result.success && result.data) putUnit(result.data)
       return result
     },
-    [loadFleet]
+    [putUnit]
   )
 
-  const advanceLifecycle = useCallback(async (responderId, targetStatus, actor = 'authority') => {
-    const result = await apiAdvanceResponderLifecycle(responderId, targetStatus, actor)
-    if (result.success && result.data) {
-      setLiveResponders((prev) =>
-        prev.map((r) => (r.id === responderId ? { ...r, ...result.data } : r))
-      )
-      setSelectedResponderDetail((prev) =>
-        prev && prev.id === responderId ? { ...prev, ...result.data } : prev
-      )
-    }
-    return result
-  }, [])
+  const updateStatus = useCallback(
+    async (unitId, status) => {
+      const result = await keep(apiUpdateResponderStatus(unitId, status))
+      if (!result.success) await loadFleet()
+      return result
+    },
+    [keep, loadFleet]
+  )
+
+  const advanceLifecycle = useCallback(
+    (unitId, targetStatus, actor = 'authority') =>
+      keep(apiAdvanceResponderLifecycle(unitId, targetStatus, actor)),
+    [keep]
+  )
+
+  const addUnit = useCallback((unit) => keep(createResponder(unit)), [keep])
+  const editUnit = useCallback((id, changes) => keep(updateResponder(id, changes)), [keep])
 
   return {
     liveResponders,
-    setLiveResponders,
     isLoadingFleet,
     fleetDataMode,
     lastSynchronizedAt,
-    fleetCapabilityFilter,
-    setFleetCapabilityFilter,
-    fleetStatusFilter,
-    setFleetStatusFilter,
-    selectedResponderDetail,
-    setSelectedResponderDetail,
-    filteredFleet,
     responderMapPoints,
     currentlyAssignedResponder,
     updateStatus,
     advanceLifecycle,
+    addUnit,
+    editUnit,
     loadFleet,
   }
 }

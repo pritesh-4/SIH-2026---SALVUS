@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchAccounts } from '../../../services/api'
+import { createAccount, fetchAccounts, updateAccount } from '../../../services/api'
 
 const STAFF_ROLES = ['AUTHORITY', 'RESPONDER']
 
@@ -12,10 +12,18 @@ export const useTeam = () => {
     load()
   }, [load])
 
+  const thenReload = async (request) => {
+    const saved = await request
+    if (saved.success) await load()
+    return saved
+  }
+
   return {
     members: (result?.data || []).filter((account) => STAFF_ROLES.includes(account.role)),
     isLoading: result === null,
     error: result && !result.success ? result.error.message : null,
     reload: load,
+    addMember: (account) => thenReload(createAccount(account)),
+    editMember: (id, changes) => thenReload(updateAccount(id, changes)),
   }
 }

@@ -1,4 +1,4 @@
-import { forwardRef } from 'react'
+import { cloneElement, forwardRef, isValidElement } from 'react'
 
 /**
  * Reusable Calm Form Controls
@@ -136,6 +136,16 @@ export const FormField = ({
   children,
   className = '',
 }) => {
+  const note = error || helperText
+  const noteId = note && htmlFor ? `${htmlFor}-note` : undefined
+  // Ties the note to the control, so a screen reader reads it with the field
+  const control =
+    noteId && isValidElement(children)
+      ? cloneElement(children, {
+          'aria-describedby': noteId,
+          ...(typeof children.type !== 'string' && { error: Boolean(error) }),
+        })
+      : children
   return (
     <div className={`space-y-1.5 ${className}`}>
       {label && (
@@ -143,9 +153,15 @@ export const FormField = ({
           {label}
         </Label>
       )}
-      {children}
-      {error && <p className="text-sm text-salvus-critical-text font-medium">{error}</p>}
-      {!error && helperText && <p className="text-sm text-salvus-text-secondary">{helperText}</p>}
+      {control}
+      {note && (
+        <p
+          id={noteId}
+          className={`text-sm ${error ? 'font-medium text-salvus-critical-text' : 'text-salvus-text-secondary'}`}
+        >
+          {note}
+        </p>
+      )}
     </div>
   )
 }

@@ -56,9 +56,9 @@ async def compute_situation_statistics(db: aiosqlite.Connection) -> SituationSta
     )
 
     # 4. Shelters capacity stats
-    cursor = await db.execute("SELECT available_beds, is_active FROM shelters")
+    cursor = await db.execute("SELECT available_beds, is_active, status FROM shelters")
     shelter_rows = await cursor.fetchall()
-    active_shelters = [s for s in shelter_rows if s["is_active"]]
+    active_shelters = [s for s in shelter_rows if s["is_active"] and s["status"] != "CLOSED"]
     total_shelters = len(active_shelters)
     available_beds = sum(s["available_beds"] for s in active_shelters)
 
@@ -83,22 +83,26 @@ async def compute_situation_statistics(db: aiosqlite.Connection) -> SituationSta
     )
 
 
+def _count(number: int, singular: str, plural: str | None = None) -> str:
+    return f"{number} {singular if number == 1 else plural or singular + 's'}"
+
+
 def _deterministic_briefing(stats: SituationStatistics) -> str:
     """Generate concise, factual briefing templated strictly on calculated statistics."""
-    p1 = (
-        f"District Command reports {stats.total_active_incidents} active incidents "
-        f"across {stats.active_clusters_count} operational cluster(s). "
-        f"{stats.critical_incidents_count} critical incident(s) require prioritized response, "
-        f"with {stats.pending_triage_count} awaiting triage and "
-        f"{stats.verified_incidents_count} verified."
+    if stats.total_active_incidents == 0:
+        incidents = "There are no open incidents."
+    else:
+        incidents = (
+            f"{_count(stats.total_active_incidents, 'open incident')}: "
+            f"{stats.critical_incidents_count} critical, "
+            f"{stats.pending_triage_count} waiting for review."
+        )
+    return (
+        f"{incidents} "
+        f"{stats.available_responders} of {_count(stats.total_responders, 'unit')} free. "
+        f"{_count(stats.available_beds, 'bed')} free in "
+        f"{_count(stats.total_shelters, 'shelter')}."
     )
-    p2 = (
-        f"Fleet status: {stats.deployed_responders} unit(s) deployed, "
-        f"{stats.available_responders} unit(s) on standby. "
-        f"Shelter reception capacity remains stable with {stats.available_beds} verified beds "
-        f"across {stats.total_shelters} facilities."
-    )
-    return f"{p1} {p2}"
 
 
 async def get_situation_summary(db: aiosqlite.Connection) -> SituationSummaryResponse:
@@ -110,18 +114,16 @@ async def get_situation_summary(db: aiosqlite.Connection) -> SituationSummaryRes
     priorities = []
     if stats.critical_incidents_count > 0:
         priorities.append(
-            f"Deploy craft to {stats.critical_incidents_count} high-severity distress signal(s)"
+            f"Send units to {_count(stats.critical_incidents_count, 'critical incident')}"
         )
     if stats.pending_triage_count > 0:
-        priorities.append(
-            f"Complete human triage verification for {stats.pending_triage_count} pending ticket(s)"
-        )
+        priorities.append(f"Review {_count(stats.pending_triage_count, 'report')}")
     if stats.available_responders == 0:
-        priorities.append("Alert mutual-aid reserve fleet — all local units deployed")
+        priorities.append("Ask neighbouring districts for units: none are free here")
     if stats.available_beds < 100:
-        priorities.append("Prepare secondary shelter overflow reception staging")
+        priorities.append("Prepare more shelter beds: fewer than 100 are free")
     if not priorities:
-        priorities.append("Maintain active monitoring and responder staging across key sectors")
+        priorities.append("Nothing urgent. Keep an eye on new reports")
 
     # Try Gemini for grounded phrasing
     gemini_key = os.getenv("GEMINI_API_KEY")
@@ -132,9 +134,9 @@ async def get_situation_summary(db: aiosqlite.Connection) -> SituationSummaryRes
             pend = stats.pending_triage_count
             ver = stats.verified_incidents_count
             prompt = (
-                f"You are SALVUS Command Center Briefing AI. Convert the following structured "
-                f"emergency disaster statistics into a calm, concise 2-sentence briefing. "
-                f"Do not hallucinate any unmentioned facts.\n\n"
+                f"Turn these emergency statistics into a calm 2-sentence briefing for a "
+                f"dispatcher. Use plain everyday English, no jargon and no military words. "
+                f"State only what the numbers say.\n\n"
                 f"DATA:\n"
                 f"- Active Incidents: {tot} (Critical: {crit}, Pending: {pend}, Verified: {ver})\n"
                 f"- Active Clusters: {stats.active_clusters_count}\n"

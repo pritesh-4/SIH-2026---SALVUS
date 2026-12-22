@@ -4,12 +4,14 @@ import { FlaskConical, TriangleAlert } from 'lucide-react'
 import { AccountMenu } from '../components/authority/AccountMenu'
 import { AuthorityNav } from '../components/authority/AuthorityNav'
 import { DemoToolsDialog } from '../components/authority/DemoToolsDialog'
+import { ChangePasswordDialog } from '../components/common/ChangePasswordDialog'
 import { GlobalNotificationBanner } from '../components/common/GlobalNotificationBanner'
 import { LiveBadge } from '../components/common/SimulatedBadge'
 import { NotificationCenter } from '../components/notifications/NotificationCenter'
 import { LoadingState } from '../components/ui'
 import { useAuthorityWorkspace } from '../features/authority/useAuthorityWorkspace'
 import { useAuth } from '../hooks/useAuth'
+import { changePassword } from '../services/authService'
 
 /** Tells the dispatcher when the screen is not live, real data. Silent when it is. */
 const DataStatusStrip = ({ status, onRefresh }) => {
@@ -42,6 +44,7 @@ export const AuthorityLayout = () => {
   const { user, logout } = useAuth()
   const workspace = useAuthorityWorkspace()
   const [isDemoToolsOpen, setIsDemoToolsOpen] = useState(false)
+  const [isPasswordOpen, setIsPasswordOpen] = useState(false)
   const { dataStatus, demo, groups, incidents, refreshAll } = workspace
 
   return (
@@ -60,13 +63,14 @@ export const AuthorityLayout = () => {
         </Link>
         <AuthorityNav needsActionCount={groups.needsAction.length} />
         <div className="ml-auto flex items-center gap-1">
-          {dataStatus.kind === 'live' && <LiveBadge />}
+          {dataStatus.kind === 'live' && demo.isServerDemo !== null && <LiveBadge />}
           <NotificationCenter />
           <AccountMenu
             name={user?.name}
             onOpenDemoTools={
               demo.isServerDemo || demo.isDemoMode ? () => setIsDemoToolsOpen(true) : null
             }
+            onChangePassword={() => setIsPasswordOpen(true)}
             onSignOut={logout}
           />
         </div>
@@ -81,6 +85,12 @@ export const AuthorityLayout = () => {
 
       <AuthorityNav needsActionCount={groups.needsAction.length} isBottomBar />
 
+      {isPasswordOpen && (
+        <ChangePasswordDialog
+          onChangePassword={changePassword}
+          onClose={() => setIsPasswordOpen(false)}
+        />
+      )}
       <DemoToolsDialog
         isOpen={isDemoToolsOpen}
         onClose={() => setIsDemoToolsOpen(false)}

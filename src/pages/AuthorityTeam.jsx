@@ -1,47 +1,85 @@
+import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { AuthorityPage } from '../components/authority/AuthorityPage'
-import { Badge, Card, EmptyState, ErrorState, LoadingState } from '../components/ui'
+import { TeamTable } from '../components/authority/TeamTable'
+import { FormDialog } from '../components/common/FormDialog'
+import { Button, ErrorState, LoadingState } from '../components/ui'
+import { editMemberFields, newMemberFields } from '../features/authority/records'
 import { useTeam } from '../features/authority/team/useTeam'
-
-const ROLES = { AUTHORITY: 'Dispatcher', RESPONDER: 'Rescue team' }
+import { useAuth } from '../hooks/useAuth'
+import { notify } from '../lib/notifications'
 
 export const AuthorityTeam = () => {
   const { fleet } = useOutletContext()
-  const { members, isLoading, error, reload } = useTeam()
-  const unitName = (id) => fleet.liveResponders.find((unit) => unit.id === id)?.unit_name
+  const { user } = useAuth()
+  const { members, isLoading, error, reload, addMember, editMember } = useTeam()
+  const [dialog, setDialog] = useState(null) // { kind: 'add' | 'edit' | 'off', member }
+  const close = () => setDialog(null)
+
+  const turnOn = async (member) => {
+    const result = await editMember(member.id, { is_active: true })
+    if (!result.success) notify({ message: result.error.message, type: 'error' })
+  }
 
   let content
   if (isLoading) content = <LoadingState variant="skeleton" lines={5} label="Loading the team" />
   else if (error) {
     content = <ErrorState title="Team not loaded" description={error} onRetry={reload} />
-  } else if (!members.length) content = <EmptyState title="No staff accounts yet" />
-  else {
+  } else {
     content = (
-      <Card padding="none">
-        <ul className="divide-y divide-salvus-border">
-          {members.map((member) => (
-            <li key={member.id} className="flex items-center justify-between gap-4 p-4 text-sm">
-              <div className="min-w-0">
-                <p className="font-semibold">{member.full_name}</p>
-                <p className="truncate text-salvus-text-secondary">{member.email}</p>
-              </div>
-              <div className="shrink-0 text-right">
-                <p>{ROLES[member.role]}</p>
-                {member.responder_id && (
-                  <p className="text-salvus-text-secondary">{unitName(member.responder_id)}</p>
-                )}
-                {!member.is_active && <Badge variant="neutral">Turned off</Badge>}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <TeamTable
+        members={members}
+        units={fleet.liveResponders}
+        ownId={user?.id}
+        onEdit={(member) => setDialog({ kind: 'edit', member })}
+        onTurnOff={(member) => setDialog({ kind: 'off', member })}
+        onTurnOn={turnOn}
+      />
     )
   }
 
   return (
-    <AuthorityPage title="Team" description="People who can sign in as staff.">
+    <AuthorityPage
+      title="Team"
+      description="People who can sign in as staff."
+      action={
+        <Button variant="primary" onClick={() => setDialog({ kind: 'add' })}>
+          Add person
+        </Button>
+      }
+    >
       {content}
+      {dialog?.kind === 'add' && (
+        <FormDialog
+          title="Add a person"
+          description="Give them the email and password yourself. Salvus does not send them."
+          fields={newMemberFields(fleet.liveResponders)}
+          submitLabel="Add person"
+          onSubmit={addMember}
+          onClose={close}
+        />
+      )}
+      {dialog?.kind === 'edit' && (
+        <FormDialog
+          title={`Edit ${dialog.member.full_name}`}
+          fields={editMemberFields(dialog.member, fleet.liveResponders, user?.id)}
+          initial={dialog.member}
+          submitLabel="Save changes"
+          onSubmit={(changes) => editMember(dialog.member.id, changes)}
+          onClose={close}
+        />
+      )}
+      {dialog?.kind === 'off' && (
+        <FormDialog
+          title={`Turn off ${dialog.member.full_name}?`}
+          description="They are signed out everywhere now and cannot sign in until you turn the account on again."
+          fields={[]}
+          submitLabel="Turn off account"
+          submitVariant="danger"
+          onSubmit={() => editMember(dialog.member.id, { is_active: false })}
+          onClose={close}
+        />
+      )}
     </AuthorityPage>
   )
 }

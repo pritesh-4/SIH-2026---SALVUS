@@ -247,6 +247,17 @@ async def test_situation_summary_grounded_statistics_and_briefing(client):
     assert len(priorities) > 0
 
 
+@pytest.mark.asyncio
+async def test_situation_summary_leaves_out_closed_shelters(client):
+    """Nobody can be sent to a closed shelter, so its beds are not free."""
+    before = (await client.get("/api/situation/summary")).json()["statistics"]
+    shelter = (await client.get("/api/shelters")).json()["data"][0]
+    await client.patch(f"/api/shelters/{shelter['id']}", json={"status": "CLOSED"})
+    after = (await client.get("/api/situation/summary")).json()["statistics"]
+    assert after["total_shelters"] == before["total_shelters"] - 1
+    assert after["available_beds"] == before["available_beds"] - shelter["available_beds"]
+
+
 # ===========================================================================
 # 5. Complete End-to-End Golden Flow Simulation
 # ===========================================================================

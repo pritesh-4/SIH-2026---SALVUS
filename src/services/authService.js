@@ -6,6 +6,7 @@
  */
 
 import { apiClient, getAuthToken, setAuthToken, clearAuthToken, isHtmlPayload } from './api.js'
+import { connectSocket, disconnectSocket } from '../lib/realtime/socket.js'
 
 /**
  * Safely parse claims from a JWT token client-side without external dependencies.
@@ -128,6 +129,22 @@ export const registerUser = (fullName, email, password) =>
     password,
   })
 
+/**
+ * Set a new password. The server ends every session, this one too, and answers with a fresh
+ * token, so the live connection has to sign in again.
+ */
+export const changePassword = async (currentPassword, newPassword) => {
+  const result = await startSession('/api/auth/change-password', {
+    current_password: currentPassword,
+    new_password: newPassword,
+  })
+  if (result.success) {
+    disconnectSocket()
+    connectSocket()
+  }
+  return result
+}
+
 const startSession = async (path, credentials) => {
   try {
     const response = await apiClient.post(path, credentials)
@@ -236,6 +253,7 @@ const startSession = async (path, credentials) => {
       error: {
         code: 'AUTH_ERROR',
         message:
+          error.response?.data?.error?.message ||
           error.response?.data?.detail?.error?.message ||
           error.response?.data?.detail?.message ||
           error.message ||

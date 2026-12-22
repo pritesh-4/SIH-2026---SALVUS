@@ -158,7 +158,7 @@ export const fetchDemoMode = async () => {
     const { data } = await apiClient.get('/health')
     return data?.demo_mode === true
   } catch {
-    return false
+    return null // not known, so nothing may be called live
   }
 }
 
@@ -237,6 +237,30 @@ export const fetchAccounts = async () => {
     return { success: false, error: normalizeApiError(error, 'Failed to load accounts'), data: [] }
   }
 }
+
+/** Create or change one record. The answer holds the record as the server stored it. */
+const save = async (method, path, payload, fallbackMessage) => {
+  try {
+    const { data } = await apiClient[method](path, payload)
+    return { success: true, data: data.data }
+  } catch (error) {
+    return { success: false, error: normalizeApiError(error, fallbackMessage), data: null }
+  }
+}
+
+// All authority only. An update sends just the fields that change.
+export const createAccount = (account) =>
+  save('post', '/api/users', account, 'The account was not created')
+export const updateAccount = (id, changes) =>
+  save('patch', `/api/users/${id}`, changes, 'The account was not changed')
+export const createResponder = (unit) =>
+  save('post', '/api/responders', unit, 'The unit was not added')
+export const updateResponder = (id, changes) =>
+  save('patch', `/api/responders/${id}`, changes, 'The unit was not changed')
+export const createShelter = (shelter) =>
+  save('post', '/api/shelters', shelter, 'The shelter was not added')
+export const updateShelter = (id, changes) =>
+  save('patch', `/api/shelters/${id}`, changes, 'The shelter was not changed')
 
 // ---------------------------------------------------------------------------
 // Incident API Calls
@@ -1008,41 +1032,6 @@ export const reverseGeocode = async (lat, lon) => {
       area_name: `${lat.toFixed(3)}° N, ${lon.toFixed(3)}° E`,
       latitude: lat,
       longitude: lon,
-    }
-  }
-}
-
-/**
- * Update shelter bed occupancy or status.
- */
-export const updateShelterOccupancy = async (
-  shelterId,
-  availableBeds = null,
-  status = null,
-  suppliesStatus = null,
-  actor = 'authority'
-) => {
-  try {
-    const payload = { actor }
-    if (availableBeds !== null) payload.available_beds = Number(availableBeds)
-    if (status) payload.status = status
-    if (suppliesStatus) payload.supplies_status = suppliesStatus
-
-    const response = await apiClient.patch(`/api/shelters/${shelterId}`, payload)
-    return {
-      success: true,
-      data: response.data.data,
-    }
-  } catch (error) {
-    const message =
-      error.response?.data?.detail?.error?.message ||
-      error.response?.data?.detail?.message ||
-      error.message ||
-      'Failed to update shelter'
-    return {
-      success: false,
-      error: { message, code: error.code || 'UPDATE_ERROR' },
-      data: null,
     }
   }
 }

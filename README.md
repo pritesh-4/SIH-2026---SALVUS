@@ -293,13 +293,13 @@ Eliminates panic-induced cognitive overload by dynamically rendering strictly th
 
 Five screens, each with its own URL:
 
-| Screen    | URL                   | What it is for                                                |
-| :-------- | :-------------------- | :------------------------------------------------------------ |
-| Incidents | `/authority`          | Review reports, send a unit, follow it, close the incident    |
-| Units     | `/authority/units`    | See what each rescue unit is doing, take a unit offline       |
-| Shelters  | `/authority/shelters` | Free beds per shelter, and a warning when a hazard is near it |
-| Hazards   | `/authority/hazards`  | A short situation summary, official warnings, report clusters |
-| Team      | `/authority/team`     | Staff accounts                                                |
+| Screen    | URL                   | What it is for                                                                      |
+| :-------- | :-------------------- | :---------------------------------------------------------------------------------- |
+| Incidents | `/authority`          | Review reports, send a unit, follow it, close the incident                          |
+| Units     | `/authority/units`    | Search, add and edit rescue units, take one offline                                 |
+| Shelters  | `/authority/shelters` | Search, add and edit shelters, update free beds, see which are near a hazard        |
+| Hazards   | `/authority/hazards`  | Situation in one sentence, warnings near your units first, places with many reports |
+| Team      | `/authority/team`     | Add dispatchers and rescue-team logins, turn an account off or on, set a password   |
 
 On the Incidents screen the most urgent report is on top. Opening it shows what happened, where, who is affected and one next step:
 
