@@ -556,7 +556,7 @@ Salvus uses asynchronous SQLite (`aiosqlite`) with **Write-Ahead Logging (`PRAGM
 │ key (PK)                  │       │ id (PK)                   │
 │ resource_type             │       │ user_id (FK -> profiles)  │
 │ resource_id               │       │ name, relationship, phone │
-│ request_payload           │       │ priority, is_primary      │
+│ created_at                │       │ priority, is_primary      │
 └───────────────────────────┘       │ notify_on_sos             │
                                     └───────────────────────────┘
 

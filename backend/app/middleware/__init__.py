@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.errors import api_error
 from app.middleware.correlation import CorrelationIdMiddleware, get_current_request_id
 from app.middleware.request_logger import RequestLoggingMiddleware
 from app.middleware.security import PayloadLimitMiddleware, SecurityHeadersMiddleware
@@ -22,6 +23,7 @@ __all__ = [
     "PayloadLimitMiddleware",
     "RequestLoggingMiddleware",
     "SecurityHeadersMiddleware",
+    "dispatch_error_handler",
     "generic_exception_handler",
     "get_current_request_id",
     "http_exception_handler",
@@ -51,6 +53,11 @@ def _infer_error_code(status_code: int) -> str:
 def _is_retryable_status(status_code: int) -> bool:
     """Determine whether an error status code is safe for automated retry."""
     return status_code in (408, 429, 502, 503, 504)
+
+
+async def dispatch_error_handler(request: Request, exc) -> JSONResponse:
+    """Report a refused dispatch action (mission_service.DispatchError)."""
+    return await http_exception_handler(request, api_error(exc.status_code, exc.code, exc.message))
 
 
 async def http_exception_handler(

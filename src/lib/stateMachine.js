@@ -258,10 +258,32 @@ export const validateTransition = (current, target) => {
 }
 
 /**
+ * Whether a rescue unit is working on an incident in this state.
+ */
+export const hasUnitAssigned = (stateOrStatus) =>
+  ['ASSIGNED', 'EN_ROUTE', 'NEARBY', 'ON_SCENE'].includes(stateOrStatus)
+
+/**
+ * Read the incident's status from a live event. On assignment events `status` belongs to the
+ * assignment (a cancelled assignment is not a cancelled emergency), so `incident` comes first.
+ */
+export const incidentStateFromEvent = (payload) => ({
+  status: normalizeToBackendStatus(payload?.incident?.status || payload?.status),
+  updatedAt: payload?.incident?.updated_at || payload?.updated_at || null,
+})
+
+/**
  * Out-of-order packet protection.
  * Returns true if an incoming realtime status update should be accepted.
+ *
+ * An incident can go back, for example when its unit is released. With both server timestamps
+ * the newer one wins; without them, or when they are equal, only forward moves are accepted.
  */
-export const shouldAcceptStatusUpdate = (currentStatusOrState, incomingStatusOrState) => {
+export const shouldAcceptStatusUpdate = (
+  currentStatusOrState,
+  incomingStatusOrState,
+  { currentUpdatedAt, incomingUpdatedAt } = {}
+) => {
   if (!incomingStatusOrState) return false
   if (!currentStatusOrState) return true
 
@@ -277,6 +299,9 @@ export const shouldAcceptStatusUpdate = (currentStatusOrState, incomingStatusOrS
   if (isTerminalState(incomingUi)) {
     return true
   }
+
+  const ageDifference = Date.parse(incomingUpdatedAt) - Date.parse(currentUpdatedAt)
+  if (ageDifference) return ageDifference > 0
 
   const currentRank = getStatusRank(currentUi)
   const incomingRank = getStatusRank(incomingUi)

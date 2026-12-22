@@ -151,6 +151,7 @@ class TestRescueLoopAdversarialScenarios:
         """Verify two dispatchers assigning conflicting units receive HTTP 409 Conflict."""
         inc_res = await client.post("/api/incidents", json=VALID_SOS_DATA)
         inc_id = inc_res.json()["data"]["id"]
+        await client.post(f"/api/triage/verify/{inc_id}", json={})
 
         resp_list = await client.get("/api/responders", headers=authority_headers)
         available = [r for r in resp_list.json()["data"] if r["status"] == "AVAILABLE"]

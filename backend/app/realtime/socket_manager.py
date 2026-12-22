@@ -222,52 +222,40 @@ async def emit_responder_location_updated(responder: ResponderResponse) -> None:
     )
 
 
+async def _emit_to_incident(event: str, payload: dict, incident_id: str) -> None:
+    """Send to the command center and to everyone following this incident."""
+    await sio.emit(event, payload, room="authorities")
+    await sio.emit(event, payload, room=f"incident:{incident_id}")
+    logger.debug("[Socket.IO] Emitted %s for incident %s", event, incident_id)
+
+
+def _assignment_payload(
+    assignment: AssignmentResponse,
+    responder: ResponderResponse | None,
+    incident: IncidentResponse | None,
+) -> dict:
+    """`status` is the assignment's own status; the incident's is in `incident`."""
+    return {
+        "id": assignment.id,
+        "assignment_id": assignment.id,
+        "incident_id": assignment.incident_id,
+        "responder_id": assignment.responder_id,
+        "ticket_id": incident.ticket_id if incident else None,
+        "status": assignment.status,
+        "assignment": assignment.model_dump(),
+        "responder": responder.model_dump() if responder else None,
+        "incident": incident.model_dump() if incident else None,
+    }
+
+
 async def emit_assignment_created(
-    assignment_or_responder: AssignmentResponse | ResponderResponse,
-    incident_or_none: IncidentResponse | None = None,
+    assignment: AssignmentResponse,
     responder: ResponderResponse | None = None,
     incident: IncidentResponse | None = None,
 ) -> None:
     """Broadcast newly created incident assignment."""
-    if isinstance(assignment_or_responder, AssignmentResponse):
-        assignment = assignment_or_responder
-        incident_id = assignment.incident_id
-        payload = {
-            "id": assignment.id,
-            "assignment_id": assignment.id,
-            "incident_id": assignment.incident_id,
-            "responder_id": assignment.responder_id,
-            "status": assignment.status,
-            "assignment": assignment.model_dump(),
-        }
-        if responder:
-            payload["responder"] = responder.model_dump()
-        if incident:
-            payload["incident"] = incident.model_dump()
-            payload["ticket_id"] = incident.ticket_id
-    else:
-        resp = assignment_or_responder
-        inc = incident_or_none
-        incident_id = inc.id if inc else resp.assigned_incident_id
-        payload = {
-            "responder_id": resp.id,
-            "incident_id": incident_id,
-            "ticket_id": inc.ticket_id if inc else None,
-            "status": "ASSIGNED",
-            "responder": resp.model_dump(),
-            "incident": inc.model_dump() if inc else None,
-        }
-
-    await sio.emit("assignment.created", payload, room="authorities")
-
-    if incident_id:
-        incident_room = f"incident:{incident_id}"
-        await sio.emit("assignment.created", payload, room=incident_room)
-
-    logger.debug(
-        f"[Socket.IO] Emitted assignment.created → "
-        f"{payload.get('responder_id')} for incident {incident_id}"
-    )
+    payload = _assignment_payload(assignment, responder, incident)
+    await _emit_to_incident("assignment.created", payload, assignment.incident_id)
 
 
 async def emit_assignment_status_changed(
@@ -277,94 +265,30 @@ async def emit_assignment_status_changed(
     incident: IncidentResponse | None = None,
 ) -> None:
     """Broadcast assignment lifecycle transition."""
-    payload = {
-        "id": assignment.id,
-        "assignment_id": assignment.id,
-        "incident_id": assignment.incident_id,
-        "responder_id": assignment.responder_id,
-        "previous_status": previous_status,
-        "status": assignment.status,
-        "assignment": assignment.model_dump(),
-    }
-    if responder:
-        payload["responder"] = responder.model_dump()
-    if incident:
-        payload["incident"] = incident.model_dump()
-        payload["ticket_id"] = incident.ticket_id
-
-    await sio.emit("assignment.status_changed", payload, room="authorities")
-
-    if assignment.incident_id:
-        incident_room = f"incident:{assignment.incident_id}"
-        await sio.emit("assignment.status_changed", payload, room=incident_room)
-
-    logger.debug(
-        f"[Socket.IO] Emitted assignment.status_changed → {assignment.id} "
-        f"({previous_status} → {assignment.status})"
-    )
-
-
-async def emit_assignment_updated(assignment: AssignmentResponse) -> None:
-    """Broadcast assignment general updates."""
-    payload = {
-        "id": assignment.id,
-        "assignment_id": assignment.id,
-        "incident_id": assignment.incident_id,
-        "responder_id": assignment.responder_id,
-        "status": assignment.status,
-        "assignment": assignment.model_dump(),
-    }
-    await sio.emit("assignment.updated", payload, room="authorities")
-
-    if assignment.incident_id:
-        incident_room = f"incident:{assignment.incident_id}"
-        await sio.emit("assignment.updated", payload, room=incident_room)
+    payload = _assignment_payload(assignment, responder, incident)
+    payload["previous_status"] = previous_status
+    await _emit_to_incident("assignment.status_changed", payload, assignment.incident_id)
 
 
 async def emit_assignment_reassigned(
-    new_responder: ResponderResponse,
+    assignment: AssignmentResponse,
+    responder: ResponderResponse,
     incident: IncidentResponse,
-    previous_responder: ResponderResponse | None = None,
-    reassignment_reason: str | None = None,
+    previous_responder: ResponderResponse,
 ) -> None:
-    """Broadcast dynamic responder reassignment to authority and citizen rooms."""
-    payload = {
-        "incident_id": incident.id,
-        "id": incident.id,
-        "ticket_id": incident.ticket_id,
-        "status": "ASSIGNED",
-        "new_responder": new_responder.model_dump(),
-        "responder": new_responder.model_dump(),
-        "previous_responder": previous_responder.model_dump() if previous_responder else None,
-        "reassignment_reason": reassignment_reason,
-        "message": f"Rescue team updated: {new_responder.unit_name} is now assigned.",
-    }
+    """Broadcast that another unit took over. Also sent as a normal new assignment."""
+    payload = _assignment_payload(assignment, responder, incident)
+    payload["new_responder"] = payload["responder"]
+    payload["previous_responder"] = previous_responder.model_dump()
+    payload["message"] = f"Rescue team updated: {responder.unit_name} is now assigned."
+    await _emit_to_incident("assignment.reassigned", payload, incident.id)
+    await _emit_to_incident("assignment.created", payload, incident.id)
 
-    # Broadcast to Authority Command Center
-    await sio.emit("assignment.reassigned", payload, room="authorities")
-    await sio.emit("assignment.created", payload, room="authorities")
 
-    # Broadcast to Citizen Emergency room
-    if incident.id:
-        incident_room = f"incident:{incident.id}"
-        await sio.emit("assignment.reassigned", payload, room=incident_room)
-        await sio.emit("assignment.created", payload, room=incident_room)
-        await sio.emit(
-            "incident.status_changed",
-            {
-                "incident": incident.model_dump(),
-                "status": "ASSIGNED",
-                "responder": new_responder.model_dump(),
-                "notification": f"Your rescue team has been updated to {new_responder.unit_name}.",
-            },
-            room=incident_room,
-        )
-
-    logger.debug(
-        f"[Socket.IO] Emitted assignment.reassigned → {incident.ticket_id}: "
-        f"{previous_responder.unit_name if previous_responder else 'None'} "
-        f"→ {new_responder.unit_name}"
-    )
+async def emit_incident_triage_verified(incident: IncidentResponse, actor: str) -> None:
+    """Tell the command center that a person confirmed or corrected the AI triage."""
+    payload = {"incident_id": incident.id, "incident": incident.model_dump(), "actor": actor}
+    await sio.emit("incident.triage_verified", payload, room="authorities")
 
 
 async def emit_shelter_updated(shelter: ShelterResponse) -> None:

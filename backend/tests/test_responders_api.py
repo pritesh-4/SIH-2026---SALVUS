@@ -43,15 +43,17 @@ async def test_get_nonexistent_responder(client):
 
 @pytest.mark.asyncio
 async def test_update_responder_status(client):
-    """Test updating responder status and assignment."""
-    patch_resp = await client.patch(
-        "/api/responders/resp-101/status",
+    """A unit can report its status, but only /assign gives it a mission."""
+    offline = await client.patch("/api/responders/resp-101/status", json={"status": "OFFLINE"})
+    assert offline.status_code == 200
+    assert offline.json()["data"]["status"] == "OFFLINE"
+
+    claim = await client.patch(
+        "/api/responders/resp-102/status",
         json={"status": "ASSIGNED", "assigned_incident_id": "inc-2048"},
     )
-    assert patch_resp.status_code == 200
-    data = patch_resp.json()["data"]
-    assert data["status"] == "ASSIGNED"
-    assert data["assigned_incident_id"] == "inc-2048"
+    assert claim.status_code == 400
+    assert claim.json()["error"]["code"] == "NO_ACTIVE_ASSIGNMENT"
 
 
 @pytest.mark.asyncio
@@ -90,16 +92,16 @@ async def test_assign_responder_to_incident(client):
     """Test assigning a responder unit to an incident."""
     assign_resp = await client.post(
         "/api/responders/resp-101/assign",
-        json={"incident_id": "inc-2048", "status": "ASSIGNED", "actor": "authority"},
+        json={"incident_id": "inc-1910", "status": "ASSIGNED", "actor": "authority"},
     )
     assert assign_resp.status_code == 200
     body = assign_resp.json()
     assert body["success"] is True
-    assert body["data"]["assigned_incident_id"] == "inc-2048"
+    assert body["data"]["assigned_incident_id"] == "inc-1910"
     assert body["data"]["status"] == "ASSIGNED"
 
     # Verify incident state transitioned to ASSIGNED with audit event
-    inc_resp = await client.get("/api/incidents/inc-2048")
+    inc_resp = await client.get("/api/incidents/inc-1910")
     assert inc_resp.status_code == 200
     inc_data = inc_resp.json()["data"]
     assert inc_data["status"] == "ASSIGNED"

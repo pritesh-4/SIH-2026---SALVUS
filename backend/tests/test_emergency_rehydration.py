@@ -80,6 +80,7 @@ class TestActiveIncidentLookup:
         create_res = await client.post("/api/incidents", json=VALID_SOS, headers=citizen_headers)
         inc_id = create_res.json()["data"]["id"]
 
+        await client.post(f"/api/triage/verify/{inc_id}", json={})
         # 2. Authority assigns an available responder
         resp_list = await client.get("/api/responders", headers=authority_headers)
         available = [r for r in resp_list.json()["data"] if r["status"] == "AVAILABLE"]
@@ -111,20 +112,12 @@ class TestActiveIncidentLookup:
         create_res = await client.post("/api/incidents", json=VALID_SOS, headers=citizen_headers)
         inc_id = create_res.json()["data"]["id"]
 
-        # 2. Advance incident through valid state lifecycle to RESOLVED
-        for step in [
-            "TRIAGE_PENDING",
-            "VERIFIED",
-            "ASSIGNED",
-            "EN_ROUTE",
-            "NEARBY",
-            "ON_SCENE",
-            "RESOLVED",
-        ]:
+        # 2. Verify, send a unit and advance to RESOLVED
+        await client.post(f"/api/triage/verify/{inc_id}", json={})
+        await client.post("/api/responders/resp-101/assign", json={"incident_id": inc_id})
+        for step in ["EN_ROUTE", "NEARBY", "ON_SCENE", "RESOLVED"]:
             res = await client.patch(
-                f"/api/incidents/{inc_id}/status",
-                json={"status": step, "actor": "Commander"},
-                headers=authority_headers,
+                f"/api/incidents/{inc_id}/status", json={"status": step}, headers=authority_headers
             )
             assert res.status_code == 200
 

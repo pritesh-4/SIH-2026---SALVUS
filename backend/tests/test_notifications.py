@@ -277,6 +277,7 @@ async def test_domain_event_assignment_and_lifecycle_notifications(
     )
     incident_id = inc_res.json()["data"]["id"]
 
+    await client.post(f"/api/triage/verify/{incident_id}", json={})
     # 2. Authority assigns responder
     assign_res = await client.post(
         "/api/assignments",
@@ -346,7 +347,7 @@ async def test_domain_event_assignment_and_lifecycle_notifications(
 async def test_gps_telemetry_proximity_policy(test_db, authority_token):
     """Verify GPS updates do not spam notifications; <500m proximity notifies once."""
     from app.models import IncidentCreate, IncidentSeverity, IncidentType
-    from app.services import incident_service, responder_service
+    from app.services import incident_service, mission_service, responder_service
 
     # Create incident at target coordinates
     inc = await incident_service.create_incident(
@@ -364,18 +365,19 @@ async def test_gps_telemetry_proximity_policy(test_db, authority_token):
         reporter_id="cit-proximity-user",
     )
 
-    # Assign responder and set EN_ROUTE
-    await responder_service.assign_responder_to_incident(
-        test_db, responder_id="resp-102", incident_id=inc.id, status="ASSIGNED"
-    )
-    await responder_service.advance_responder_lifecycle(
-        test_db, responder_id="resp-102", target_status="EN_ROUTE"
-    )
+    await test_db.execute("UPDATE incidents SET status = 'VERIFIED' WHERE id = ?", (inc.id,))
+    await test_db.commit()
+    mission = await mission_service.dispatch(test_db, inc.id, "resp-102", actor="Desk")
+    await mission_service.advance(test_db, mission.assignment.id, "EN_ROUTE", actor="Desk")
+
+    async def report_position(latitude):
+        unit = await responder_service.update_responder_location(
+            test_db, responder_id="resp-102", latitude=latitude, longitude=85.8000
+        )
+        await mission_service.announce_if_nearby(test_db, unit)
 
     # GPS update 1: 5km away -> no notification
-    await responder_service.update_responder_location(
-        test_db, responder_id="resp-102", latitude=20.3500, longitude=85.8000
-    )
+    await report_position(20.3500)
     cursor1 = await test_db.execute(
         "SELECT COUNT(*) as c FROM notifications "
         "WHERE recipient_id = 'cit-proximity-user' AND type = 'RESPONDER_NEARBY'"
@@ -383,9 +385,7 @@ async def test_gps_telemetry_proximity_policy(test_db, authority_token):
     assert (await cursor1.fetchone())["c"] == 0
 
     # GPS update 2: 200m away (<500m) -> enters nearby zone!
-    await responder_service.update_responder_location(
-        test_db, responder_id="resp-102", latitude=20.3010, longitude=85.8000
-    )
+    await report_position(20.3010)
     cursor2 = await test_db.execute(
         "SELECT COUNT(*) as c FROM notifications "
         "WHERE recipient_id = 'cit-proximity-user' AND type = 'RESPONDER_NEARBY'"
@@ -393,12 +393,8 @@ async def test_gps_telemetry_proximity_policy(test_db, authority_token):
     assert (await cursor2.fetchone())["c"] == 1
 
     # GPS update 3: subsequent movements in nearby zone do NOT duplicate notification!
-    await responder_service.update_responder_location(
-        test_db, responder_id="resp-102", latitude=20.3005, longitude=85.8000
-    )
-    await responder_service.update_responder_location(
-        test_db, responder_id="resp-102", latitude=20.3002, longitude=85.8000
-    )
+    await report_position(20.3005)
+    await report_position(20.3002)
     cursor3 = await test_db.execute(
         "SELECT COUNT(*) as c FROM notifications "
         "WHERE recipient_id = 'cit-proximity-user' AND type = 'RESPONDER_NEARBY'"

@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+import weakref
 from datetime import UTC, datetime
 
-from app.db import get_database
+from app.db import get_database, transaction
 from app.models import AIState, AITriageAssessment
 from app.realtime.socket_manager import emit_incident_triage_updated
 from app.services.ai.service import ai_service, compute_triage_hash
@@ -15,17 +16,8 @@ from app.services.incident_service import get_incident_by_id, save_ai_triage_ass
 
 logger = logging.getLogger("salvus.async_triage")
 
-# Per-incident concurrency lock to prevent racing background tasks
-_incident_locks: dict[str, asyncio.Lock] = {}
-_global_lock = asyncio.Lock()
-
-
-async def _get_incident_lock(incident_id: str) -> asyncio.Lock:
-    """Retrieve or create an asyncio lock for a specific incident."""
-    async with _global_lock:
-        if incident_id not in _incident_locks:
-            _incident_locks[incident_id] = asyncio.Lock()
-        return _incident_locks[incident_id]
+# One triage at a time per incident. A lock disappears once nobody uses it.
+_incident_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
 
 async def run_async_ai_triage(
@@ -33,6 +25,7 @@ async def run_async_ai_triage(
     request_id: str | None = None,
     task_id: str | None = None,
     force_reevaluate: bool = False,
+    image_data: str | None = None,
 ) -> AITriageAssessment | None:
     """Asynchronous background worker executing multi-tier AI triage and broadcasting results.
 
@@ -44,7 +37,7 @@ async def run_async_ai_triage(
     """
     active_task_id = task_id or f"task-{uuid.uuid4().hex[:8]}"
     active_request_id = request_id or "req-async"
-    lock = await _get_incident_lock(incident_id)
+    lock = _incident_locks.setdefault(incident_id, asyncio.Lock())
 
     async with lock:
         db = await get_database()
@@ -61,7 +54,7 @@ async def run_async_ai_triage(
             "is_sos": incident.is_sos,
             "latitude": incident.latitude,
             "longitude": incident.longitude,
-            "image_data": getattr(incident, "image_data", None),
+            "image_data": image_data,
         }
 
         # Check idempotency hash
@@ -135,16 +128,28 @@ async def run_async_ai_triage(
                 )
                 return None
 
-            # Persist assessment in audit table
-            await save_ai_triage_assessment(db, incident_id, assessment)
-
-            # Update incident with AVAILABLE state and content hash
-            updated_at = datetime.now(UTC).isoformat()
-            await db.execute(
-                "UPDATE incidents SET ai_state = ?, triage_hash = ?, updated_at = ? WHERE id = ?",
-                (AIState.AVAILABLE.value, new_hash, updated_at, incident_id),
-            )
-            await db.commit()
+            # Persist assessment in audit table and mark the incident as assessed
+            async with transaction(db):
+                # A person may have verified the report while the AI was working. Their decision
+                # stays the current one.
+                latest = await get_incident_by_id(db, incident_id)
+                reviewed = latest.ai_triage and latest.ai_triage.review_status != "PENDING"
+                if not reviewed or force_reevaluate:
+                    await save_ai_triage_assessment(db, incident_id, assessment)
+                    reviewed = False
+                await db.execute(
+                    "UPDATE incidents SET ai_state = ?, triage_hash = ?, updated_at = ? "
+                    "WHERE id = ?",
+                    (
+                        AIState.AVAILABLE.value,
+                        new_hash,
+                        datetime.now(UTC).isoformat(),
+                        incident_id,
+                    ),
+                )
+            if reviewed:
+                logger.info("[Async Triage] Kept the operator's review of %s", incident_id)
+                return latest.ai_triage
 
             # Broadcast real-time triage update event (authorities: full, citizens: progress)
             await emit_incident_triage_updated(

@@ -9,8 +9,12 @@ from unittest.mock import patch
 import pytest
 
 from app.db import get_database
-from app.models import AssignmentCreate
-from app.services import assignment_service, incident_service, responder_service
+from app.services import (
+    assignment_service,
+    incident_service,
+    mission_service,
+    responder_service,
+)
 
 
 @pytest.fixture
@@ -38,6 +42,7 @@ async def test_create_assignment_success_and_events(client):
     incident = inc_res.json()["data"]
     incident_id = incident["id"]
 
+    await client.post(f"/api/triage/verify/{incident_id}", json={})
     # 2. Get an available responder
     resp_list_res = await client.get("/api/responders")
     assert resp_list_res.status_code == 200
@@ -122,6 +127,8 @@ async def test_duplicate_active_assignment_rejection_responder(client):
         )
     ).json()["data"]
 
+    await client.post(f"/api/triage/verify/{inc1['id']}", json={})
+    await client.post(f"/api/triage/verify/{inc2['id']}", json={})
     # Fetch available responder
     responders = (await client.get("/api/responders")).json()["data"]
     available_resp = next(r for r in responders if r["status"] == "AVAILABLE")
@@ -161,6 +168,7 @@ async def test_duplicate_active_assignment_rejection_incident(client):
         )
     ).json()["data"]
 
+    await client.post(f"/api/triage/verify/{inc['id']}", json={})
     # Fetch two available responders
     responders = (await client.get("/api/responders")).json()["data"]
     available = [r for r in responders if r["status"] == "AVAILABLE"]
@@ -201,6 +209,7 @@ async def test_offline_responder_rejection(client):
         )
     ).json()["data"]
 
+    await client.post(f"/api/triage/verify/{inc['id']}", json={})
     responders = (await client.get("/api/responders")).json()["data"]
     target_resp = responders[-1]
 
@@ -302,6 +311,7 @@ async def test_full_assignment_lifecycle_progression(client):
         )
     ).json()["data"]
 
+    await client.post(f"/api/triage/verify/{inc['id']}", json={})
     responders = (await client.get("/api/responders")).json()["data"]
     available_resp = next(r for r in responders if r["status"] == "AVAILABLE")
     responder_id = available_resp["id"]
@@ -411,6 +421,7 @@ async def test_assignment_cancellation_lifecycle(client):
         )
     ).json()["data"]
 
+    await client.post(f"/api/triage/verify/{inc['id']}", json={})
     responders = (await client.get("/api/responders")).json()["data"]
     available_resp = next(r for r in responders if r["status"] == "AVAILABLE")
     responder_id = available_resp["id"]
@@ -476,6 +487,7 @@ async def test_assignment_listing_and_incident_query(client):
         )
     ).json()["data"]
 
+    await client.post(f"/api/triage/verify/{inc['id']}", json={})
     responders = (await client.get("/api/responders")).json()["data"]
     available_resp = next(r for r in responders if r["status"] == "AVAILABLE")
 
@@ -527,6 +539,8 @@ async def test_transactional_rollback_on_assignment_creation_failure(client):
     )
     incident_id = inc_res.json()["data"]["id"]
 
+    await client.post(f"/api/triage/verify/{incident_id}", json={})
+
     resp_list = (await client.get("/api/responders")).json()["data"]
     available_resp = next(r for r in resp_list if r["status"] == "AVAILABLE")
     responder_id = available_resp["id"]
@@ -535,20 +549,13 @@ async def test_transactional_rollback_on_assignment_creation_failure(client):
     original_execute = db.execute
 
     async def fail_on_incident_events(sql, *args, **kwargs):
-        if "INSERT INTO incident_events" in sql and "assignment.created" in str(sql):
+        if "INSERT INTO incident_events" in sql:
             raise RuntimeError("Simulated Database I/O Crash on event insert")
         return await original_execute(sql, *args, **kwargs)
 
     with patch.object(db, "execute", side_effect=fail_on_incident_events):
         with pytest.raises(RuntimeError, match="Simulated Database I/O Crash"):
-            await assignment_service.create_assignment(
-                db,
-                AssignmentCreate(
-                    incident_id=incident_id,
-                    responder_id=responder_id,
-                    status="ASSIGNED",
-                ),
-            )
+            await mission_service.dispatch(db, incident_id, responder_id, actor="Desk")
 
     # Verify that nothing was committed:
     # 1. No active assignment exists
@@ -560,6 +567,6 @@ async def test_transactional_rollback_on_assignment_creation_failure(client):
     assert resp_after.status == "AVAILABLE"
     assert resp_after.assigned_incident_id is None
 
-    # 3. Incident is still NEW
+    # 3. Incident is still VERIFIED
     inc_after = await incident_service.get_incident_by_id(db, incident_id)
-    assert inc_after.status == "NEW"
+    assert inc_after.status == "VERIFIED"

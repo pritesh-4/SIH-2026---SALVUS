@@ -27,11 +27,12 @@ import { haversineDistanceKm, RouteManager } from '../../../services/routingServ
 import {
   EMERGENCY_STATE,
   STATE_ORDER,
-  STATUS_TO_STATE,
   normalizeToUiState,
   validateTransition,
   isTerminalState,
   shouldAcceptStatusUpdate,
+  hasUnitAssigned,
+  incidentStateFromEvent,
   getNextState,
   getPreviousState,
   deriveTimelineSteps,
@@ -254,7 +255,8 @@ export const useEmergencyState = (
               }
               saveEmergencyCache(inc, assignedResponderRef.current)
             } else {
-              saveEmergencyCache(inc, assignedResponderRef.current)
+              setAssignedResponder(null)
+              saveEmergencyCache(inc, null)
             }
 
             setIsRehydrating(false)
@@ -386,83 +388,48 @@ export const useEmergencyState = (
     }
 
     // Realtime Handlers with Out-of-Order Packet Guards & Duplicate Rejection
-    const handleStatusChange = (payload) => {
-      if (!isMounted) return
-      if (payload.incident_id === effectiveIncidentId || payload.id === effectiveIncidentId) {
-        const incomingStatus = payload.status
-        const incomingUiState = normalizeToUiState(incomingStatus)
+    const handleIncidentEvent = (payload) => {
+      if (!isMounted || (payload.incident_id || payload.id) !== effectiveIncidentId) return
+      const { status, updatedAt } = incidentStateFromEvent(payload)
+      if (!status) return
 
-        const eventKey = `${payload.incident_id || payload.id}_status_${incomingStatus}_${payload.updated_at || payload.created_at || ''}`
-        if (isDuplicateEvent(eventKey)) {
-          return
-        }
+      const eventKey = `${effectiveIncidentId}_${payload.assignment_id || 'status'}_${status}_${updatedAt || ''}`
+      if (isDuplicateEvent(eventKey)) return
 
-        // Protect against out-of-order packets and lock terminal state
-        if (!shouldAcceptStatusUpdate(currentStateRef.current, incomingStatus)) {
-          console.warn(`[Citizen Realtime] Ignored stale/out-of-order packet: ${incomingStatus}`)
-          return
-        }
-
-        console.log(`[Citizen Realtime] Status: ${incomingStatus} (${incomingUiState})`)
-
-        if (payload.responder) {
-          setAssignedResponder(payload.responder)
-        }
-
-        setCurrentState(incomingUiState)
-        const updatedInc =
-          payload.incident ||
-          (liveIncidentRef.current ? { ...liveIncidentRef.current, status: incomingStatus } : null)
-        setLiveIncident(updatedInc)
-        const nowIso = new Date().toISOString()
-        setLastSyncedAt(nowIso)
-
-        if (isTerminalState(incomingUiState)) {
-          clearEmergencyCache()
-        } else if (updatedInc) {
-          saveEmergencyCache(updatedInc, payload.responder || assignedResponderRef.current)
-        }
-
-        broadcastEmergencyEvent(EMERGENCY_BROADCAST_EVENTS.STATE_CHANGED, {
-          incidentId: effectiveIncidentId,
-          status: incomingStatus,
-        })
+      // Protect against out-of-order packets and lock terminal state
+      const isCurrent = shouldAcceptStatusUpdate(currentStateRef.current, status, {
+        currentUpdatedAt: liveIncidentRef.current?.updated_at,
+        incomingUpdatedAt: updatedAt,
+      })
+      if (!isCurrent) {
+        console.warn(`[Citizen Realtime] Ignored stale/out-of-order packet: ${status}`)
+        return
       }
-    }
 
-    const handleAssignmentChange = (payload) => {
-      if (!isMounted) return
-      if (payload.incident_id === effectiveIncidentId || payload.id === effectiveIncidentId) {
-        const incomingStatus = payload.status || 'ASSIGNED'
-        const incomingUiState = normalizeToUiState(incomingStatus)
+      const incomingUiState = normalizeToUiState(status)
+      const isClosed = isTerminalState(incomingUiState)
+      let responder = assignedResponderRef.current
+      if (hasUnitAssigned(status)) responder = payload.responder || responder
+      else if (!isClosed) responder = null // The unit was released and dispatch is finding another
 
-        const eventKey = `${payload.incident_id || payload.id}_assign_${payload.responder_id || payload.responder?.id || ''}_${incomingStatus}_${payload.created_at || ''}`
-        if (isDuplicateEvent(eventKey)) {
-          return
-        }
+      setAssignedResponder(responder)
+      setCurrentState(incomingUiState)
+      const updatedInc =
+        payload.incident ||
+        (liveIncidentRef.current ? { ...liveIncidentRef.current, status } : null)
+      setLiveIncident(updatedInc)
+      setLastSyncedAt(new Date().toISOString())
 
-        if (payload.responder) {
-          setAssignedResponder(payload.responder)
-        }
-
-        if (shouldAcceptStatusUpdate(currentStateRef.current, incomingStatus)) {
-          setCurrentState(incomingUiState)
-          const updatedInc = liveIncidentRef.current
-            ? { ...liveIncidentRef.current, status: incomingStatus }
-            : null
-          setLiveIncident(updatedInc)
-          const nowIso = new Date().toISOString()
-          setLastSyncedAt(nowIso)
-          if (updatedInc) {
-            saveEmergencyCache(updatedInc, payload.responder || assignedResponderRef.current)
-          }
-
-          broadcastEmergencyEvent(EMERGENCY_BROADCAST_EVENTS.STATE_CHANGED, {
-            incidentId: effectiveIncidentId,
-            status: incomingStatus,
-          })
-        }
+      if (isClosed) {
+        clearEmergencyCache()
+      } else if (updatedInc) {
+        saveEmergencyCache(updatedInc, responder)
       }
+
+      broadcastEmergencyEvent(EMERGENCY_BROADCAST_EVENTS.STATE_CHANGED, {
+        incidentId: effectiveIncidentId,
+        status,
+      })
     }
 
     const handleResponderLocation = (payload) => {
@@ -494,19 +461,13 @@ export const useEmergencyState = (
         if (isDuplicateEvent(eventKey)) return
 
         setAssignedResponder((prev) => (prev ? { ...prev, ...payload } : payload))
-        if (STATUS_TO_STATE[payload.status]) {
-          const incomingUi = normalizeToUiState(payload.status)
-          if (shouldAcceptStatusUpdate(currentStateRef.current, payload.status)) {
-            setCurrentState(incomingUi)
-          }
-        }
       }
     }
 
     // Subscribe to canonical realtime events
-    const unsub1 = subscribeToEvent('incident.response_state_changed', handleStatusChange)
-    const unsub2 = subscribeToEvent('assignment.created', handleAssignmentChange)
-    const unsub3 = subscribeToEvent('assignment.status_changed', handleAssignmentChange)
+    const unsub1 = subscribeToEvent('incident.response_state_changed', handleIncidentEvent)
+    const unsub2 = subscribeToEvent('assignment.created', handleIncidentEvent)
+    const unsub3 = subscribeToEvent('assignment.status_changed', handleIncidentEvent)
     const unsub4 = subscribeToEvent('responder.location_updated', handleResponderLocation)
     const unsub5 = subscribeToEvent('responder.status_changed', handleResponderStatus)
 

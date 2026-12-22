@@ -13,6 +13,7 @@ import {
   getStatusRank,
   validateTransition,
   shouldAcceptStatusUpdate,
+  incidentStateFromEvent,
   getNextState,
   getPreviousState,
   getAllowedNextStates,
@@ -144,6 +145,31 @@ test('State Machine - Numeric Ranks & Out-of-Order Packet Guard', () => {
   assert.equal(shouldAcceptStatusUpdate('RESOLVED', 'ASSIGNED'), false) // Terminal lock
   assert.equal(shouldAcceptStatusUpdate('CANCELLED', 'EN_ROUTE'), false) // Terminal lock
   assert.equal(shouldAcceptStatusUpdate('EN_ROUTE', 'CANCELLED'), true) // Terminal update accepted
+})
+
+test('State Machine - A released unit sends the incident back to VERIFIED', () => {
+  const at = (currentUpdatedAt, incomingUpdatedAt) => ({ currentUpdatedAt, incomingUpdatedAt })
+  const [early, late] = ['2026-01-01T10:00:00.100000+00:00', '2026-01-01T10:00:05.200000+00:00']
+
+  assert.equal(shouldAcceptStatusUpdate('EN_ROUTE', 'VERIFIED', at(early, late)), true)
+  // A late packet about the first unit must not bring it back
+  assert.equal(shouldAcceptStatusUpdate('VERIFIED', 'EN_ROUTE', at(late, early)), false)
+  assert.equal(shouldAcceptStatusUpdate('RESOLVED', 'VERIFIED', at(early, late)), false)
+  // Unknown or equal times fall back to forward-only
+  assert.equal(shouldAcceptStatusUpdate('EN_ROUTE', 'VERIFIED', at(null, late)), false)
+  assert.equal(shouldAcceptStatusUpdate('EN_ROUTE', 'VERIFIED', at(late, late)), false)
+})
+
+test('State Machine - A cancelled assignment is not a cancelled emergency', () => {
+  const event = {
+    status: 'CANCELLED',
+    incident: { status: 'VERIFIED', updated_at: '2026-01-01T10:00:00+00:00' },
+  }
+  assert.deepEqual(incidentStateFromEvent(event), {
+    status: 'VERIFIED',
+    updatedAt: '2026-01-01T10:00:00+00:00',
+  })
+  assert.equal(incidentStateFromEvent({ status: 'EN_ROUTE' }).status, 'EN_ROUTE')
 })
 
 test('State Machine - Next and Previous State Navigation & Allowed Targets', () => {

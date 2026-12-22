@@ -25,15 +25,10 @@ from app.models import (
     AssignmentCreate,
     AssignmentListResponse,
     AssignmentSingleResponse,
+    AssignmentStatus,
     AssignmentStatusUpdate,
 )
-from app.realtime.socket_manager import (
-    emit_assignment_created,
-    emit_assignment_status_changed,
-    emit_incident_status_changed,
-    emit_responder_status_changed,
-)
-from app.services import assignment_service, incident_service, responder_service
+from app.services import assignment_service, incident_service, mission_service
 
 router = APIRouter(tags=["assignments"])
 
@@ -44,57 +39,23 @@ async def create_assignment(
     user: AuthenticatedUser = Depends(require_authority),
 ):
     """Authoritatively dispatch and link a responder to an active incident (Authority only)."""
-    # Derive verified assigner from authenticated token
-    verified_payload = payload.model_copy()
-    verified_payload.assigned_by = user.name
-
+    if payload.status not in (AssignmentStatus.PROPOSED, AssignmentStatus.ASSIGNED):
+        raise api_error(
+            400, "INVALID_ASSIGNMENT", "A new assignment is either PROPOSED or ASSIGNED."
+        )
     db = await get_database()
-
-    try:
-        assignment = await assignment_service.create_assignment(db, verified_payload)
-    except ValueError as e:
-        err_msg = str(e)
-        code = "INVALID_ASSIGNMENT"
-        status_code = 400
-        if "does not exist" in err_msg:
-            code = "NOT_FOUND"
-            status_code = 404
-        elif "OFFLINE" in err_msg:
-            code = "RESPONDER_OFFLINE"
-            status_code = 400
-        elif "Responder" in err_msg and (
-            "already has an active assignment" in err_msg or "unavailable" in err_msg
-        ):
-            code = "RESPONDER_ALREADY_ASSIGNED"
-            status_code = 409
-        elif "Incident" in err_msg and "already has an active assignment" in err_msg:
-            code = "INCIDENT_ALREADY_ASSIGNED"
-            status_code = 409
-        elif "conflict" in err_msg.lower():
-            code = "ASSIGNMENT_CONFLICT"
-            status_code = 409
-        elif "terminal status" in err_msg:
-            code = "TERMINAL_INCIDENT"
-            status_code = 400
-
-        raise api_error(status_code, code, err_msg) from e
-
-    # Broadcast real-time events
-    try:
-        responder = await responder_service.get_responder_by_id(db, assignment.responder_id)
-        incident = await incident_service.get_incident_by_id(db, assignment.incident_id)
-
-        await emit_assignment_created(assignment, responder=responder, incident=incident)
-        if responder:
-            await emit_responder_status_changed(responder)
-        if incident:
-            await emit_incident_status_changed(
-                incident, incident.status, assignment=assignment, responder=responder
-            )
-    except Exception:
-        pass
-
-    return AssignmentSingleResponse(data=assignment)
+    mission = await mission_service.dispatch(
+        db,
+        payload.incident_id,
+        payload.responder_id,
+        actor=user.name,
+        proposed=payload.status == AssignmentStatus.PROPOSED,
+        score=payload.score,
+        score_breakdown=payload.score_breakdown,
+        reason=payload.assignment_reason,
+    )
+    await mission_service.announce(db, mission)
+    return AssignmentSingleResponse(data=mission.assignment)
 
 
 @router.get("/api/assignments", response_model=AssignmentListResponse)
@@ -161,7 +122,6 @@ async def update_assignment_status(
     """Advance an assignment through its controlled lifecycle with verified RBAC."""
     db = await get_database()
 
-    # Get current assignment state before transition for event metadata
     current = await assignment_service.get_assignment_by_id(db, assignment_id)
     if not current:
         raise api_error(
@@ -169,40 +129,8 @@ async def update_assignment_status(
         )
     require_unit_access(user, current.responder_id)
 
-    try:
-        updated = await assignment_service.update_assignment_status(
-            db,
-            assignment_id=assignment_id,
-            target_status=payload.status.value,
-            actor=user.name,
-            notes=payload.notes,
-        )
-    except ValueError as e:
-        raise api_error(400, "INVALID_TRANSITION", str(e)) from e
-
-    if not updated:
-        raise api_error(
-            404, "ASSIGNMENT_NOT_FOUND", f"No assignment found with ID '{assignment_id}'."
-        )
-
-    # Broadcast real-time events
-    try:
-        responder = await responder_service.get_responder_by_id(db, updated.responder_id)
-        incident = await incident_service.get_incident_by_id(db, updated.incident_id)
-
-        await emit_assignment_status_changed(
-            updated,
-            previous_status=current.status,
-            responder=responder,
-            incident=incident,
-        )
-        if responder:
-            await emit_responder_status_changed(responder)
-        if incident:
-            await emit_incident_status_changed(
-                incident, incident.status, assignment=updated, responder=responder
-            )
-    except Exception:
-        pass
-
-    return AssignmentSingleResponse(data=updated)
+    mission = await mission_service.advance(
+        db, assignment_id, payload.status.value, actor=user.name, notes=payload.notes
+    )
+    await mission_service.announce(db, mission)
+    return AssignmentSingleResponse(data=mission.assignment)

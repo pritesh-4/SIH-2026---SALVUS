@@ -276,22 +276,13 @@ CREATE INDEX IF NOT EXISTS idx_emergency_contacts_user_id ON emergency_contacts(
 
 ## 5. Transaction Boundaries & Atomicity
 
-All mission-critical operations execute inside atomic SQLite transactions (`async with db.transaction()`):
+Each HTTP request opens its own connection, so requests never share a transaction. Code that reads and then writes uses `async with transaction(db):` from `app/db`. It takes SQLite's write lock at the start, so one writer runs at a time, and rolls everything back on an error.
 
-1. **Assignment Creation Transaction:**
+1. **Mission changes** (`mission_service.py`): the assignment, its unit, its incident and the `incident_events` record are written together. This is the only code that writes mission statuses.
 
-   ```
-   BEGIN TRANSACTION;
-   1. Insert record into 'assignments' (status: 'ASSIGNED').
-   2. Update 'responders' SET status = 'ASSIGNED', assigned_incident_id = incident_id.
-   3. Update 'incidents' SET status = 'ASSIGNED'.
-   4. Append record to 'incident_events' (event_type: 'ASSIGNMENT_CREATED').
-   COMMIT;
-   ```
+2. **New reports:** the retry check, the ticket number and the insert run together, so simultaneous reports get different numbers and a retry never creates a second incident. Only the idempotency key is kept, not the report.
 
-   If any step fails (e.g. duplicate assignment constraint violation), the entire transaction rolls back cleanly.
-
-2. **Primary Contact Promotion Transaction:**
+3. **Primary Contact Promotion Transaction:**
 
    ```
    BEGIN TRANSACTION;
@@ -300,7 +291,7 @@ All mission-critical operations execute inside atomic SQLite transactions (`asyn
    COMMIT;
    ```
 
-3. **Triage Verification Transaction:**
+4. **Triage Verification Transaction:**
    ```
    BEGIN TRANSACTION;
    1. Update 'ai_triage_assessments' SET review_status = 'VERIFIED', operator_id = actor.

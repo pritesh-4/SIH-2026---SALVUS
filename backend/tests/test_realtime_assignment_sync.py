@@ -46,6 +46,7 @@ async def test_authoritative_assignment_creation_and_canonical_events(client):
     incident = inc_res.json()["data"]
     incident_id = incident["id"]
 
+    await client.post(f"/api/triage/verify/{incident_id}", json={})
     # 2. Pick an available responder
     resp_res = await client.get("/api/responders")
     assert resp_res.status_code == 200
@@ -132,6 +133,7 @@ async def test_full_state_flow_progression(client):
     )
     incident_id = inc_res.json()["data"]["id"]
 
+    await client.post(f"/api/triage/verify/{incident_id}", json={})
     # 2. Get available responder
     responders = (await client.get("/api/responders")).json()["data"]
     responder = next(r for r in responders if r["status"] == "AVAILABLE")
@@ -251,6 +253,7 @@ async def test_citizen_tracking_reconnection_and_persistence(client):
     )
     inc_id = inc_res.json()["data"]["id"]
 
+    await client.post(f"/api/triage/verify/{inc_id}", json={})
     # 2. Pick responder and assign
     responders = (await client.get("/api/responders")).json()["data"]
     resp = next(r for r in responders if r["status"] == "AVAILABLE")

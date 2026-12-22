@@ -192,6 +192,7 @@ class TestDuplicateAndIdempotency:
         """Scenario 7: Double assignment via /api/assignments returns existing assignment."""
         inc_resp = await client.post("/api/incidents", json=VALID_SOS)
         inc_id = inc_resp.json()["data"]["id"]
+        await client.post(f"/api/triage/verify/{inc_id}", json={})
 
         resp_list = await client.get("/api/responders", headers=authority_headers)
         available = [r for r in resp_list.json()["data"] if r["status"] == "AVAILABLE"]
@@ -221,6 +222,7 @@ class TestDuplicateAndIdempotency:
         """Scenario 8: Double assignment via /api/responders/{id}/assign is idempotent."""
         inc_resp = await client.post("/api/incidents", json=VALID_SOS)
         inc_id = inc_resp.json()["data"]["id"]
+        await client.post(f"/api/triage/verify/{inc_id}", json={})
 
         resp_list = await client.get("/api/responders", headers=authority_headers)
         available = [r for r in resp_list.json()["data"] if r["status"] == "AVAILABLE"]
@@ -288,6 +290,7 @@ class TestDuplicateAndIdempotency:
         # 1. Create incident & assign responder
         inc_resp = await client.post("/api/incidents", json=VALID_SOS)
         inc_id = inc_resp.json()["data"]["id"]
+        await client.post(f"/api/triage/verify/{inc_id}", json={})
 
         resp_list = await client.get("/api/responders", headers=authority_headers)
         available = [r for r in resp_list.json()["data"] if r["status"] == "AVAILABLE"]

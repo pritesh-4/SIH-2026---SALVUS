@@ -41,7 +41,12 @@ from app.models import (
     NotificationPriority,
     NotificationType,
 )
-from app.services import candidate_generation, incident_service, notification_service
+from app.services import (
+    candidate_generation,
+    incident_service,
+    mission_service,
+    notification_service,
+)
 from app.services.async_triage_task import run_async_ai_triage
 from app.services.sms_service import dispatch_sos_emergency_contacts_task
 
@@ -161,6 +166,7 @@ async def create_incident(
         run_async_ai_triage,
         incident_id=incident.id,
         request_id=request_id,
+        image_data=payload.image_data,
     )
 
     # Dispatch asynchronous external SMS alerts to emergency contacts for genuine SOS
@@ -244,8 +250,6 @@ async def update_incident_status(
     user: AuthenticatedUser = Depends(get_current_user),
 ):
     """Transition an incident to a new lifecycle status with verified cryptographic RBAC."""
-    target_status = payload.status.value
-
     db = await get_database()
     existing = await incident_service.get_incident_by_id(db, incident_id)
     if not existing:
@@ -263,25 +267,11 @@ async def update_incident_status(
             403, "FORBIDDEN", "Only emergency authorities may triage, verify or cancel incidents."
         )
 
-    try:
-        incident = await incident_service.update_incident_status(
-            db, incident_id, target_status, actor=user.name
-        )
-    except ValueError as e:
-        raise api_error(400, "INVALID_TRANSITION", str(e)) from e
-
-    if not incident:
-        raise incident_not_found(incident_id)
-
-    # Emit realtime event (best-effort)
-    try:
-        from app.realtime.socket_manager import emit_incident_status_changed
-
-        await emit_incident_status_changed(incident, target_status)
-    except Exception:
-        pass
-
-    return IncidentSingleResponse(data=incident)
+    mission = await mission_service.set_incident_status(
+        db, incident_id, payload.status.value, actor=user.name
+    )
+    await mission_service.announce(db, mission)
+    return IncidentSingleResponse(data=mission.incident)
 
 
 @router.post(

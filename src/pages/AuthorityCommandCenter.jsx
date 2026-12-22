@@ -182,11 +182,26 @@ export const AuthorityCommandCenter = () => {
     }
   }
 
+  const handleRequestAssign = (candidate) => {
+    if (['NEW', 'TRIAGE_PENDING'].includes(selectedIncident?.status)) {
+      showStatusMessage('⚠️ Verify this incident before sending a unit', 4500)
+      return
+    }
+    setAssignConfirmCandidate(candidate)
+  }
+
+  const handleUpdateUnitStatus = async (responderId, status) => {
+    const result = await updateResponderStatus(responderId, status)
+    if (!result.success) {
+      showStatusMessage(`❌ ${result.error?.message || 'Unit status not updated'}`, 4500)
+    }
+  }
+
   const handleConfirmAssignment = async (responderId) => {
     if (!selectedIncident || isAssigningUnit) return
 
     setIsAssigningUnit(true)
-    const result = await assignResponder(responderId, selectedIncident.id, 'ASSIGNED', 'authority')
+    const result = await assignResponder(responderId, selectedIncident.id)
     setIsAssigningUnit(false)
 
     if (result.success) {
@@ -255,7 +270,11 @@ export const AuthorityCommandCenter = () => {
             }
           }
           if (r.assigned_incident_id === selectedIncident.id) {
-            return { ...r, status: 'AVAILABLE', assigned_incident_id: null }
+            return {
+              ...r,
+              status: r.status === 'OFFLINE' ? 'OFFLINE' : 'AVAILABLE',
+              assigned_incident_id: null,
+            }
           }
           return r
         })
@@ -474,7 +493,7 @@ export const AuthorityCommandCenter = () => {
               onReviewReassign={(candidate) => setReassignModalCandidate(candidate)}
               onClearRoute={clearRoute}
               onSelectCandidateRoute={selectCandidateRoute}
-              onRequestAssign={setAssignConfirmCandidate}
+              onRequestAssign={handleRequestAssign}
               onRefreshCandidates={refreshCandidates}
               onAdvanceLifecycle={handleAdvanceLifecycle}
               onToggleMovementSimulation={toggleMovementSimulation}
@@ -502,7 +521,7 @@ export const AuthorityCommandCenter = () => {
         onSelectResponderDetail={setSelectedResponderDetail}
         onCloseResponderDetail={() => setSelectedResponderDetail(null)}
         onSelectCandidateRoute={selectCandidateRoute}
-        onUpdateResponderStatus={updateResponderStatus}
+        onUpdateResponderStatus={handleUpdateUnitStatus}
         liveShelters={liveShelters}
         liveHazards={liveHazards}
         incidentClusters={incidentClusters}

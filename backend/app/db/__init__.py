@@ -1,16 +1,21 @@
-"""Database connection manager for SQLite via aiosqlite."""
+"""SQLite connections: one per request, so requests never share a transaction."""
+
+from __future__ import annotations
 
 import logging
 import os
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 
 import aiosqlite
 
 logger = logging.getLogger("salvus.db")
 
-DEFAULT_DATABASE_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data"
+DEFAULT_DATABASE_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data", "salvus.db"
 )
-DEFAULT_DATABASE_PATH = os.path.join(DEFAULT_DATABASE_DIR, "salvus.db")
+# How long a write waits for another request's write to finish.
+BUSY_TIMEOUT_SECONDS = 15
 
 
 def resolve_database_path() -> str:
@@ -26,48 +31,97 @@ def resolve_database_path() -> str:
     return DEFAULT_DATABASE_PATH
 
 
-DATABASE_PATH = resolve_database_path()
+class _RequestScope:
+    """Holds the connection of one request; opened on first use."""
+
+    connection: aiosqlite.Connection | None = None
+
+
+# Used outside requests: startup, live connections and tests
 _db_connection: aiosqlite.Connection | None = None
+_db_path = ""
+_request_scope: ContextVar[_RequestScope | None] = ContextVar("salvus_db_scope", default=None)
+
+
+async def _connect(path: str) -> aiosqlite.Connection:
+    db = await aiosqlite.connect(path, timeout=BUSY_TIMEOUT_SECONDS)
+    db.row_factory = aiosqlite.Row
+    await db.execute("PRAGMA foreign_keys=ON")
+    return db
 
 
 async def get_database() -> aiosqlite.Connection:
-    """Return the active database connection."""
+    """Return this request's connection, or the shared one outside a request."""
     if _db_connection is None:
         raise RuntimeError("Database not initialized. Call init_database() first.")
-    return _db_connection
+    scope = _request_scope.get()
+    if scope is None:
+        return _db_connection
+    if scope.connection is None:
+        scope.connection = await _connect(_db_path)
+    return scope.connection
+
+
+class DatabaseMiddleware:
+    """Give each HTTP request its own connection, closed after its background tasks finish."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        holder = _RequestScope()
+        token = _request_scope.set(holder)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _request_scope.reset(token)
+            if holder.connection:
+                await holder.connection.close()
+
+
+@asynccontextmanager
+async def transaction(db: aiosqlite.Connection):
+    """Run a block of reads and writes all-or-nothing, one writer at a time.
+
+    Inside another transaction it simply joins that one.
+    """
+    if db.in_transaction:
+        yield
+        return
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        await db.commit()
+    except BaseException:
+        await db.rollback()
+        raise
 
 
 async def init_database(db_path: str | None = None) -> aiosqlite.Connection:
-    """Initialize the SQLite database connection and run migrations."""
-    global _db_connection
+    """Open the database, creating or upgrading it as needed."""
+    global _db_connection, _db_path
 
-    path = db_path or resolve_database_path()
+    _db_path = os.path.abspath(db_path or resolve_database_path())
+    os.makedirs(os.path.dirname(_db_path), exist_ok=True)
 
-    # Ensure the parent data directory exists
-    data_dir = os.path.dirname(os.path.abspath(path))
-    if data_dir:
-        os.makedirs(data_dir, exist_ok=True)
-
-    _db_connection = await aiosqlite.connect(path)
-    _db_connection.row_factory = aiosqlite.Row
-
-    # Enable WAL mode for better concurrent read performance
+    _db_connection = await _connect(_db_path)
+    # Readers and the writer do not block each other. The setting is stored in the file.
     await _db_connection.execute("PRAGMA journal_mode=WAL")
-    await _db_connection.execute("PRAGMA foreign_keys=ON")
 
-    # Run migrations
     from app.db.migrations import run_migrations
 
     await run_migrations(_db_connection)
 
-    logger.info(f"[DB] SQLite database initialized at: {os.path.abspath(path)}")
+    logger.info("SQLite database ready at %s", _db_path)
     return _db_connection
 
 
 async def close_database() -> None:
-    """Close the database connection."""
+    """Close the shared connection."""
     global _db_connection
     if _db_connection:
         await _db_connection.close()
         _db_connection = None
-        logger.info("[DB] Database connection closed.")

@@ -40,15 +40,15 @@ ruff check . && ruff format --check .
 
 ## Architecture
 
-One React SPA serves two role-gated portals, `/citizen` and `/authority` (`src/App.jsx`), backed by one FastAPI + Socket.IO process with a single shared aiosqlite connection (`app/db/__init__.py`).
+One React SPA serves two role-gated portals, `/citizen` and `/authority` (`src/App.jsx`), backed by one FastAPI + Socket.IO process on SQLite. Each request gets its own connection (`app/db/__init__.py`).
 
 ### Incident lifecycle
 
-Everything revolves around this forward-only state machine:
+Everything revolves around this state machine:
 
-`NEW → TRIAGE_PENDING → VERIFIED → ASSIGNED → EN_ROUTE → (NEARBY) → ON_SCENE → RESOLVED`, with `CANCELLED` reachable from any non-terminal state and `VERIFIED → RESOLVED` allowed directly.
+`NEW → TRIAGE_PENDING → VERIFIED → ASSIGNED → EN_ROUTE → (NEARBY) → ON_SCENE → RESOLVED`, with `CANCELLED` reachable from any non-terminal state and `VERIFIED → RESOLVED` allowed directly. The only way back is a released or replaced unit, which returns the incident to `VERIFIED` or `ASSIGNED`.
 
-It is defined twice and the copies must stay in sync: `backend/app/services/state_machine.py` (which also covers responders and assignments) and `src/lib/stateMachine.js`. The citizen UI uses its own names for the first two states (`SOS_ACTIVE`, `TRIAGING`); convert with `normalizeToUiState` / `normalizeToBackendStatus`. Status ranks are used to reject stale realtime packets, so pass incoming statuses through `shouldAcceptStatusUpdate` before applying them.
+It is defined twice and the copies must stay in sync: `backend/app/services/state_machine.py` (which also covers responders and assignments) and `src/lib/stateMachine.js`. The citizen UI uses its own names for the first two states (`SOS_ACTIVE`, `TRIAGING`); convert with `normalizeToUiState` / `normalizeToBackendStatus`. To reject stale realtime packets, read events with `incidentStateFromEvent` and pass the status and both timestamps through `shouldAcceptStatusUpdate` before applying them.
 
 ### Report-to-dispatch flow
 
@@ -57,7 +57,7 @@ It is defined twice and the copies must stay in sync: `backend/app/services/stat
 3. Triage goes through `services/ai/service.py`: PII is sanitized, then Gemini, Groq and a rule-based heuristic are tried in order. The app and tests work with no AI keys.
 4. A human verifies or adjusts the triage (`routes/triage.py`).
 5. `candidate_generation.py` filters eligible responders and `allocation_engine.py` scores them with fixed weights totalling 100. No LLM is involved.
-6. An authority creates an assignment. Assignment, incident and responder statuses must move together. Two paths do this: `assignment_service.py` (`/api/assignments`) and `responder_service.py` (`/api/responders/{id}/assign`, `/reassign`, `/lifecycle`). Check both when changing dispatch behaviour, and never update one table alone.
+6. An authority sends a unit. `mission_service.py` is the only code that writes mission statuses: it moves the incident, assignment and unit together, and requires a `VERIFIED` incident. Call one of its actions, then `announce(db, mission)` for notifications and live events. `assignment_service.py` and `responder_service.py` only read, plus GPS positions.
 
 ### Backend conventions
 
@@ -68,7 +68,8 @@ It is defined twice and the copies must stay in sync: `backend/app/services/stat
 - To change the schema, append a function to `MIGRATIONS` in `db/migrations.py`; each runs once, in a transaction, tracked by SQLite's `user_version`. Never edit one that has shipped. There is no Alembic. A new table also needs a `DELETE` in the `reset_seed_tables` fixture in `tests/conftest.py`.
 - Most Pydantic models are in `app/models/__init__.py`; facility, notification and profile models have their own files.
 - External integrations are swappable providers with fallbacks: hazard feeds (`adapters/`, one failed feed never blocks the others), nearby places (`adapters/facilities/`), file storage (`storage/`) and SMS (`services/sms/`). Storage and SMS are chosen by `STORAGE_PROVIDER` and `SMS_PROVIDER`.
-- Tests use an in-memory database reseeded before each test and cannot reach the network, except those marked `@pytest.mark.live`. `SALVUS_LIVE_TESTS=1` opens it for the whole suite. The `client` fixture is authenticated as an authority; use `anon_client`, or pass `citizen_headers` / `responder_headers`, to test access rules.
+- Wrap code that reads and then writes in `async with transaction(db):`. Inside it, call nothing that commits by itself, such as `create_notification`.
+- Tests use a temporary database file reseeded before each test and cannot reach the network, except those marked `@pytest.mark.live`. `SALVUS_LIVE_TESTS=1` opens it for the whole suite. The `client` fixture is authenticated as an authority; use `anon_client`, or pass `citizen_headers` / `responder_headers`, to test access rules.
 
 ### Realtime
 

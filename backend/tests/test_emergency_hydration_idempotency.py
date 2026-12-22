@@ -110,6 +110,7 @@ class TestDispatchConcurrency:
         # Create an incident
         inc_resp = await client.post("/api/incidents", json=VALID_SOS)
         inc_id = inc_resp.json()["data"]["id"]
+        await client.post(f"/api/triage/verify/{inc_id}", json={})
 
         # Get an available responder
         resp_list = await client.get("/api/responders", headers=authority_headers)
@@ -143,6 +144,7 @@ class TestDispatchConcurrency:
         # Create an incident
         inc_resp = await client.post("/api/incidents", json=VALID_SOS)
         inc_id = inc_resp.json()["data"]["id"]
+        await client.post(f"/api/triage/verify/{inc_id}", json={})
 
         resp_list = await client.get("/api/responders", headers=authority_headers)
         available = [r for r in resp_list.json()["data"] if r["status"] == "AVAILABLE"]
@@ -202,6 +204,8 @@ class TestDispatchConcurrency:
         inc2_id = inc2_resp.json()["data"]["id"]
         assert inc1_id != inc2_id
 
+        await client.post(f"/api/triage/verify/{inc1_id}", json={})
+        await client.post(f"/api/triage/verify/{inc2_id}", json={})
         resp_list = await client.get("/api/responders", headers=authority_headers)
         available = [r for r in resp_list.json()["data"] if r["status"] == "AVAILABLE"]
         assert len(available) >= 1

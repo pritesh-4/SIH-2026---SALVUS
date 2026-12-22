@@ -207,9 +207,7 @@ export const ResponderPanel = ({
             <Button
               variant="quiet"
               size="sm"
-              onClick={() =>
-                onUpdateResponderStatus?.(selectedResponderDetail.id, 'AVAILABLE', null)
-              }
+              onClick={() => onUpdateResponderStatus?.(selectedResponderDetail.id, 'AVAILABLE')}
               className="text-[11px]"
             >
               Available

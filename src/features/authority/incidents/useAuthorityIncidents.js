@@ -12,7 +12,11 @@ import {
   subscribeToEvent,
   onSocketStatusChange,
 } from '../../../lib/realtime/socket.js'
-import { shouldAcceptStatusUpdate, normalizeToBackendStatus } from '../../../lib/stateMachine.js'
+import {
+  hasUnitAssigned,
+  incidentStateFromEvent,
+  shouldAcceptStatusUpdate,
+} from '../../../lib/stateMachine.js'
 
 export const isDemoModeActive = () => {
   if (typeof window === 'undefined') return false
@@ -207,19 +211,21 @@ export const useAuthorityIncidents = () => {
     // Listen for remote status transitions with out-of-order protection
     const handleResponseStateChange = (payload) => {
       if (!payload) return
-      const incId = payload.id || payload.incident_id
-      if (!incId) return
-      const targetStatus = normalizeToBackendStatus(payload.status)
+      const incId = payload.incident_id || payload.id
+      const { status: targetStatus, updatedAt } = incidentStateFromEvent(payload)
+      if (!incId || !targetStatus) return
 
       setIncidents((prev) =>
         prev.map((inc) => {
           if (inc.id === incId) {
             // Event ordering protection: do not regress status if an older packet arrives late
-            if (!shouldAcceptStatusUpdate(inc.status, targetStatus)) {
-              return inc
-            }
+            const isCurrent = shouldAcceptStatusUpdate(inc.status, targetStatus, {
+              currentUpdatedAt: inc.updated_at,
+              incomingUpdatedAt: updatedAt,
+            })
+            if (!isCurrent) return inc
 
-            const updatedEvents = payload.events || [
+            const updatedEvents = payload.incident?.events || [
               ...(inc.events || []),
               {
                 id: `evt-${Date.now()}`,
@@ -228,15 +234,17 @@ export const useAuthorityIncidents = () => {
                 previous_status: inc.status,
                 new_status: targetStatus,
                 actor: payload.actor || 'authority',
-                created_at: payload.updated_at || new Date().toISOString(),
+                created_at: updatedAt || new Date().toISOString(),
               },
             ]
 
             return {
               ...inc,
               status: targetStatus,
-              assignment: payload.assignment || inc.assignment,
-              updated_at: payload.updated_at || new Date().toISOString(),
+              assignment: hasUnitAssigned(targetStatus)
+                ? payload.assignment || inc.assignment
+                : null,
+              updated_at: updatedAt || inc.updated_at,
               events: updatedEvents,
             }
           }
@@ -250,33 +258,13 @@ export const useAuthorityIncidents = () => {
       handleResponseStateChange
     )
 
-    const handleAssignmentEvent = (payload) => {
-      if (!payload) return
-      const incId = payload.incident_id || payload.id
-      if (!incId) return
-      const targetStatus = normalizeToBackendStatus(payload.status || 'ASSIGNED')
-      setIncidents((prev) =>
-        prev.map((inc) => {
-          if (inc.id === incId) {
-            if (!shouldAcceptStatusUpdate(inc.status, targetStatus)) {
-              return inc
-            }
-            return {
-              ...inc,
-              status: targetStatus,
-              assignment: payload.assignment || payload.responder || inc.assignment,
-              updated_at: new Date().toISOString(),
-            }
-          }
-          return inc
-        })
-      )
-    }
-
-    const unsubscribeAssignCreated = subscribeToEvent('assignment.created', handleAssignmentEvent)
+    const unsubscribeAssignCreated = subscribeToEvent(
+      'assignment.created',
+      handleResponseStateChange
+    )
     const unsubscribeAssignStatus = subscribeToEvent(
       'assignment.status_changed',
-      handleAssignmentEvent
+      handleResponseStateChange
     )
 
     // Listen for AI triage update and verification broadcasts

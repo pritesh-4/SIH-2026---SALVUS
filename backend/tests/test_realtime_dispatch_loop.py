@@ -17,7 +17,7 @@ async def test_assignment_triggers_realtime_event_broadcast(client):
     inc_res = await client.get("/api/incidents")
     assert inc_res.status_code == 200
     incidents = inc_res.json()["data"]
-    target_incident = next(i for i in incidents if i["status"] != "RESOLVED")
+    target_incident = next(i for i in incidents if i["status"] == "VERIFIED")
 
     # 2. Fetch available responder
     resp_res = await client.get("/api/responders")
@@ -27,15 +27,15 @@ async def test_assignment_triggers_realtime_event_broadcast(client):
 
     with (
         patch(
-            "app.routes.responders.emit_assignment_created",
+            "app.services.mission_service.emit_assignment_created",
             new_callable=AsyncMock,
         ) as mock_assign,
         patch(
-            "app.routes.responders.emit_responder_status_changed",
+            "app.services.mission_service.emit_responder_status_changed",
             new_callable=AsyncMock,
         ) as mock_resp,
         patch(
-            "app.routes.responders.emit_incident_status_changed",
+            "app.services.mission_service.emit_incident_status_changed",
             new_callable=AsyncMock,
         ) as mock_inc,
     ):
@@ -106,6 +106,7 @@ async def test_responder_lifecycle_progression_loop(client):
     assert create_res.status_code == 201
     inc = create_res.json()["data"]
 
+    await client.post(f"/api/triage/verify/{inc['id']}", json={})
     # 2. Get available responder
     resp_res = await client.get("/api/responders")
     responder = next(r for r in resp_res.json()["data"] if r["status"] == "AVAILABLE")

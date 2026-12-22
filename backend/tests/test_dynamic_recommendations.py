@@ -36,13 +36,11 @@ from app.services.allocation_engine import (
 )
 from app.services.candidate_generation import generate_candidate_pool
 from app.services.incident_service import get_all_incidents, get_incident_by_id
+from app.services.mission_service import dispatch, reassign, set_unit_status
 from app.services.responder_service import (
-    assign_responder_to_incident,
     get_all_responders,
     get_candidate_responders_for_incident,
     get_responder_by_id,
-    reassign_responder_to_incident,
-    update_responder_status,
 )
 from app.services.routing_service import haversine_distance_km
 
@@ -134,13 +132,15 @@ def test_1_no_assignment_to_initial_recommendation():
 # ============================================================================
 @pytest.mark.asyncio
 async def test_2_assignment_switches_to_monitoring(test_db):
+    await test_db.execute("UPDATE incidents SET status = 'VERIFIED'")
+    await test_db.commit()
     incidents = await get_all_incidents(test_db)
     responders = await get_all_responders(test_db)
     inc = incidents[0]
     r1 = responders[0]
 
     # Assign r1
-    await assign_responder_to_incident(test_db, responder_id=r1.id, incident_id=inc.id)
+    await dispatch(test_db, inc.id, r1.id, actor="Desk")
     updated_resp = await get_responder_by_id(test_db, r1.id)
     assert updated_resp.status == "ASSIGNED"
     assert updated_resp.assigned_incident_id == inc.id
@@ -196,14 +196,16 @@ def test_5_eta_changes_and_delta_threshold():
 # ============================================================================
 @pytest.mark.asyncio
 async def test_6_assigned_responder_offline_triggers_shift(test_db):
+    await test_db.execute("UPDATE incidents SET status = 'VERIFIED'")
+    await test_db.commit()
     incidents = await get_all_incidents(test_db)
     responders = await get_all_responders(test_db)
     inc = incidents[0]
     r1 = responders[0]
 
-    await assign_responder_to_incident(test_db, responder_id=r1.id, incident_id=inc.id)
+    await dispatch(test_db, inc.id, r1.id, actor="Desk")
     # r1 goes OFFLINE
-    await update_responder_status(test_db, r1.id, status="OFFLINE")
+    await set_unit_status(test_db, r1.id, "OFFLINE", actor="Desk")
 
     offline_resp = await get_responder_by_id(test_db, r1.id)
     assert offline_resp.status == "OFFLINE"
@@ -403,9 +405,7 @@ async def test_15_incident_resolved_during_calculation_discarded(test_db):
     # Candidate assignment must be rejected for RESOLVED incident
     responders = await get_all_responders(test_db)
     with pytest.raises(ValueError, match="RESOLVED"):
-        await assign_responder_to_incident(
-            test_db, responder_id=responders[0].id, incident_id=inc.id
-        )
+        await dispatch(test_db, inc.id, responders[0].id, actor="Desk")
 
 
 # ============================================================================
@@ -425,9 +425,7 @@ async def test_16_incident_cancelled_during_calculation_discarded(test_db):
 
     responders = await get_all_responders(test_db)
     with pytest.raises(ValueError, match="CANCELLED"):
-        await assign_responder_to_incident(
-            test_db, responder_id=responders[0].id, incident_id=inc.id
-        )
+        await dispatch(test_db, inc.id, responders[0].id, actor="Desk")
 
 
 # ============================================================================
@@ -435,6 +433,8 @@ async def test_16_incident_cancelled_during_calculation_discarded(test_db):
 # ============================================================================
 @pytest.mark.asyncio
 async def test_17_concurrent_assignment_contention_guard(test_db):
+    await test_db.execute("UPDATE incidents SET status = 'VERIFIED'")
+    await test_db.commit()
     incidents = await get_all_incidents(test_db)
     responders = await get_all_responders(test_db)
     assert len(incidents) >= 2
@@ -445,11 +445,11 @@ async def test_17_concurrent_assignment_contention_guard(test_db):
     r1 = responders[0]
 
     # Assign r1 to inc1
-    await assign_responder_to_incident(test_db, responder_id=r1.id, incident_id=inc1.id)
+    await dispatch(test_db, inc1.id, r1.id, actor="Desk")
 
     # Attempting to assign r1 to inc2 must fail with active assignment constraint
-    with pytest.raises(ValueError, match="already actively assigned"):
-        await assign_responder_to_incident(test_db, responder_id=r1.id, incident_id=inc2.id)
+    with pytest.raises(ValueError, match="already has an active assignment"):
+        await dispatch(test_db, inc2.id, r1.id, actor="Desk")
 
 
 # ============================================================================
@@ -457,6 +457,8 @@ async def test_17_concurrent_assignment_contention_guard(test_db):
 # ============================================================================
 @pytest.mark.asyncio
 async def test_18_atomic_reassignment_validation_and_release(test_db):
+    await test_db.execute("UPDATE incidents SET status = 'VERIFIED'")
+    await test_db.commit()
     incidents = await get_all_incidents(test_db)
     responders = await get_all_responders(test_db)
     target_inc = incidents[0]
@@ -464,19 +466,19 @@ async def test_18_atomic_reassignment_validation_and_release(test_db):
     r2 = responders[1]
 
     # Initial assignment to r1
-    await assign_responder_to_incident(test_db, responder_id=r1.id, incident_id=target_inc.id)
+    await dispatch(test_db, target_inc.id, r1.id, actor="Desk")
     assigned_r1 = await get_responder_by_id(test_db, r1.id)
     assert assigned_r1.status == "ASSIGNED"
 
     # Dynamic reassignment to r2
-    reassign_res = await reassign_responder_to_incident(
+    mission = await reassign(
         test_db,
-        new_responder_id=r2.id,
-        incident_id=target_inc.id,
+        target_inc.id,
+        r2.id,
+        actor="Desk",
         reason="Unit 2 provides 4 min faster arrival and clear corridor",
     )
-    assert reassign_res is not None
-    new_resp, updated_inc, prev_resp = reassign_res
+    new_resp, prev_resp = mission.responder, mission.previous_responder
 
     assert new_resp.id == r2.id
     assert new_resp.status == "ASSIGNED"

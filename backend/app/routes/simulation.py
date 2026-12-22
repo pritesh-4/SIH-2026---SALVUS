@@ -19,12 +19,11 @@ from app.models import (
     SimulationStepRequest,
 )
 from app.realtime.socket_manager import (
-    emit_assignment_status_changed,
-    emit_incident_status_changed,
     emit_responder_location_updated,
     emit_responder_status_changed,
 )
-from app.services import assignment_service, responder_service
+from app.services import assignment_service, mission_service, responder_service
+from app.services.mission_service import DispatchError
 
 logger = logging.getLogger("salvus.simulation")
 
@@ -57,49 +56,24 @@ async def process_simulation_step(
             detail={"success": False, "error": {"message": "Location update failed"}},
         )
 
-    # 2. Broadcast position update
-    try:
-        await emit_responder_location_updated(updated_resp)
-    except Exception:
-        pass
+    await mission_service.announce_if_nearby(db, updated_resp)
+    await emit_responder_location_updated(updated_resp)
 
-    # 3. If a status progression is requested or inferred, advance lifecycle
+    # 2. If a status progression is requested, advance the mission
     if payload.target_status and payload.target_status.value != updated_resp.status:
         try:
-            result = await responder_service.advance_responder_lifecycle(
+            mission = await mission_service.set_unit_status(
                 db,
-                responder_id=payload.responder_id,
-                target_status=payload.target_status.value,
+                payload.responder_id,
+                payload.target_status.value,
                 actor="simulation_engine",
                 notes=f"Simulated telemetry checkpoint {payload.step_index}/{payload.total_steps}",
             )
-            if result:
-                updated_resp, updated_inc = result
-                try:
-                    await emit_responder_status_changed(updated_resp)
-                    if updated_inc:
-                        active_assignment = (
-                            await assignment_service.get_active_assignment_for_incident(
-                                db, updated_inc.id
-                            )
-                        )
-                        if active_assignment:
-                            await emit_assignment_status_changed(
-                                active_assignment,
-                                responder=updated_resp,
-                                incident=updated_inc,
-                            )
-                        await emit_incident_status_changed(
-                            updated_inc,
-                            updated_inc.status,
-                            assignment=active_assignment,
-                            responder=updated_resp,
-                        )
-                except Exception:
-                    pass
-        except ValueError as e:
-            # If transition is invalid (e.g. already reached later state), ignore gracefully
-            logger.warning(f"[Simulation] Lifecycle transition skipped: {e}")
+            await mission_service.announce(db, mission)
+            updated_resp = mission.responder
+        except DispatchError as e:
+            # The unit already reached a later state
+            logger.warning("[Simulation] Lifecycle transition skipped: %s", e)
 
     return ResponderSingleResponse(data=updated_resp)
 
@@ -111,6 +85,12 @@ async def reset_simulation_fleet(
     """Reset all responder positions and states to seed defaults (Authority/System only)."""
     db = await get_database()
 
+    # Hand running missions back first, so no incident is left waiting for a unit that is gone
+    for unit in await responder_service.get_all_responders(db):
+        assignment = await assignment_service.get_active_assignment_for_responder(db, unit.id)
+        if assignment:
+            mission = await mission_service.advance(db, assignment.id, "CANCELLED", user.name)
+            await mission_service.announce(db, mission)
     await db.execute("DELETE FROM responders")
     await db.commit()
 

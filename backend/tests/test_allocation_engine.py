@@ -337,29 +337,22 @@ def test_7_missing_responder_coordinates():
 async def test_8_stale_candidate_assignment_guard(test_db):
     """Scenario 8: If responder becomes OFFLINE before assignment, assignment fails gracefully."""
     from app.services.incident_service import get_all_incidents
-    from app.services.responder_service import (
-        assign_responder_to_incident,
-        get_all_responders,
-        update_responder_status,
-    )
+    from app.services.mission_service import dispatch, set_unit_status
+    from app.services.responder_service import get_all_responders
 
     incidents = await get_all_incidents(test_db)
     assert len(incidents) > 0
-    target_inc = incidents[0]
+    target_inc = next(i for i in incidents if i.status == "VERIFIED")
 
     responders = await get_all_responders(test_db)
     assert len(responders) > 0
     target_resp = responders[0]
 
     # Change responder to OFFLINE
-    await update_responder_status(test_db, target_resp.id, status="OFFLINE")
+    await set_unit_status(test_db, target_resp.id, "OFFLINE", actor="Desk")
 
     with pytest.raises(ValueError, match="OFFLINE"):
-        await assign_responder_to_incident(
-            test_db,
-            responder_id=target_resp.id,
-            incident_id=target_inc.id,
-        )
+        await dispatch(test_db, target_inc.id, target_resp.id, actor="Desk")
 
 
 def test_9_equal_scores_deterministic_tie_breaking():

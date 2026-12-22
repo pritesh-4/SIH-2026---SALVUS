@@ -4,7 +4,7 @@ Endpoints:
     GET    /api/responders                     — List all active responders
     GET    /api/responders/candidates/{inc_id} — Ranked candidates with routes (Authority)
     GET    /api/responders/{id}                — Get single responder by ID
-    PATCH  /api/responders/{id}/status         — Update status or assign incident (RBAC)
+    PATCH  /api/responders/{id}/status         — Report unit status (RBAC)
     POST   /api/responders/{id}/assign         — Atomically assign responder (Authority)
     POST   /api/responders/{id}/lifecycle      — Advance responder journey (RBAC)
     POST   /api/responders/{id}/location       — Update GPS telemetry (Responder/Authority)
@@ -37,18 +37,11 @@ from app.models import (
     ResponderSingleResponse,
     ResponderStatusUpdate,
 )
-from app.realtime.socket_manager import (
-    emit_assignment_created,
-    emit_assignment_reassigned,
-    emit_assignment_status_changed,
-    emit_incident_status_changed,
-    emit_responder_location_updated,
-    emit_responder_status_changed,
-)
+from app.realtime.socket_manager import emit_responder_location_updated
 from app.services import (
-    assignment_service,
     candidate_generation,
     incident_service,
+    mission_service,
     responder_service,
 )
 from app.services.allocation_engine import rank_and_explain_candidates
@@ -264,26 +257,15 @@ async def update_responder_status(
     payload: ResponderStatusUpdate,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    """Update responder operational status or assign to incident with verified RBAC."""
+    """Report a unit's status. Its mission and incident follow."""
     require_unit_access(user, responder_id)
 
     db = await get_database()
-    resp = await responder_service.update_responder_status(
-        db,
-        responder_id,
-        status=payload.status.value if payload.status else None,
-        assigned_incident_id=payload.assigned_incident_id,
+    mission = await mission_service.set_unit_status(
+        db, responder_id, payload.status.value, actor=user.name
     )
-    if not resp:
-        raise responder_not_found(responder_id)
-
-    # Broadcast real-time responder update
-    try:
-        await emit_responder_status_changed(resp)
-    except Exception:
-        pass
-
-    return ResponderSingleResponse(data=resp)
+    await mission_service.announce(db, mission)
+    return ResponderSingleResponse(data=mission.responder)
 
 
 @router.post("/{responder_id}/assign", response_model=ResponderSingleResponse)
@@ -295,38 +277,9 @@ async def assign_responder(
     """Authoritatively dispatch and link a response unit to an incident (Authority only)."""
     db = await get_database()
 
-    try:
-        result = await responder_service.assign_responder_to_incident(
-            db,
-            responder_id=responder_id,
-            incident_id=payload.incident_id,
-            status=payload.status.value,
-            actor=user.name,
-        )
-    except ValueError as e:
-        raise api_error(400, "INVALID_ASSIGNMENT", str(e)) from e
-
-    if not result:
-        raise api_error(
-            404,
-            "ASSIGNMENT_FAILED",
-            f"Failed to assign responder '{responder_id}' to "
-            f"incident '{payload.incident_id}'. Verify IDs exist.",
-        )
-
-    updated_responder, updated_incident = result
-
-    # Broadcast real-time assignment, responder status, and incident status events
-    try:
-        await emit_assignment_created(updated_responder, updated_incident)
-        await emit_responder_status_changed(updated_responder)
-        await emit_incident_status_changed(
-            updated_incident, updated_incident.status, responder=updated_responder
-        )
-    except Exception:
-        pass
-
-    return ResponderSingleResponse(data=updated_responder)
+    mission = await mission_service.dispatch(db, payload.incident_id, responder_id, actor=user.name)
+    await mission_service.announce(db, mission)
+    return ResponderSingleResponse(data=mission.responder)
 
 
 @router.post("/{responder_id}/reassign", response_model=ResponderSingleResponse)
@@ -338,45 +291,11 @@ async def reassign_responder(
     """Authoritatively and dynamically reassign an active incident to a new responder unit."""
     db = await get_database()
 
-    try:
-        result = await responder_service.reassign_responder_to_incident(
-            db,
-            new_responder_id=responder_id,
-            incident_id=payload.incident_id,
-            reason=payload.reason or "Dynamic recommendation reassignment",
-            actor=user.name,
-        )
-    except ValueError as e:
-        raise api_error(400, "INVALID_REASSIGNMENT", str(e)) from e
-
-    if not result:
-        raise api_error(
-            404,
-            "REASSIGNMENT_FAILED",
-            f"Failed to reassign responder '{responder_id}' to "
-            f"incident '{payload.incident_id}'. Verify IDs exist.",
-        )
-
-    updated_new_responder, updated_incident, previous_responder = result
-
-    # Broadcast real-time reassignment, responder status, and incident status events
-    try:
-        await emit_assignment_reassigned(
-            new_responder=updated_new_responder,
-            incident=updated_incident,
-            previous_responder=previous_responder,
-            reassignment_reason=payload.reason,
-        )
-        await emit_responder_status_changed(updated_new_responder)
-        if previous_responder:
-            await emit_responder_status_changed(previous_responder)
-        await emit_incident_status_changed(
-            updated_incident, updated_incident.status, responder=updated_new_responder
-        )
-    except Exception:
-        pass
-
-    return ResponderSingleResponse(data=updated_new_responder)
+    mission = await mission_service.reassign(
+        db, payload.incident_id, responder_id, actor=user.name, reason=payload.reason
+    )
+    await mission_service.announce(db, mission)
+    return ResponderSingleResponse(data=mission.responder)
 
 
 @router.post("/{responder_id}/lifecycle", response_model=ResponderSingleResponse)
@@ -389,46 +308,11 @@ async def advance_lifecycle(
     require_unit_access(user, responder_id)
 
     db = await get_database()
-    try:
-        result = await responder_service.advance_responder_lifecycle(
-            db,
-            responder_id=responder_id,
-            target_status=payload.target_status.value,
-            actor=user.name,
-            notes=payload.notes,
-        )
-    except ValueError as e:
-        raise api_error(400, "INVALID_TRANSITION", str(e)) from e
-
-    if not result:
-        raise responder_not_found(responder_id)
-
-    updated_responder, updated_incident = result
-
-    # Broadcast real-time updates
-    try:
-        await emit_responder_status_changed(updated_responder)
-        active_assignment = None
-        if updated_incident:
-            active_assignment = await assignment_service.get_active_assignment_for_incident(
-                db, updated_incident.id
-            )
-            if active_assignment:
-                await emit_assignment_status_changed(
-                    active_assignment,
-                    responder=updated_responder,
-                    incident=updated_incident,
-                )
-            await emit_incident_status_changed(
-                updated_incident,
-                updated_incident.status,
-                assignment=active_assignment,
-                responder=updated_responder,
-            )
-    except Exception:
-        pass
-
-    return ResponderSingleResponse(data=updated_responder)
+    mission = await mission_service.set_unit_status(
+        db, responder_id, payload.target_status.value, actor=user.name, notes=payload.notes
+    )
+    await mission_service.announce(db, mission)
+    return ResponderSingleResponse(data=mission.responder)
 
 
 @router.post("/{responder_id}/location", response_model=ResponderSingleResponse)
@@ -446,6 +330,7 @@ async def update_responder_location(
     )
     if not resp:
         raise responder_not_found(responder_id)
+    await mission_service.announce_if_nearby(db, resp)
 
     # Broadcast position update to map listeners
     try:

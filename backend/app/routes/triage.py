@@ -12,14 +12,16 @@ from fastapi import APIRouter, Depends
 
 from app.auth.dependencies import require_authority
 from app.auth.jwt_handler import AuthenticatedUser
-from app.db import get_database
+from app.db import get_database, transaction
 from app.errors import api_error
 from app.models import (
     AITriageSingleResponse,
     IncidentSingleResponse,
     TriageVerificationRequest,
 )
-from app.services import incident_service
+from app.realtime.socket_manager import emit_incident_triage_verified
+from app.services import incident_service, mission_service
+from app.services.mission_service import Mission
 
 router = APIRouter(prefix="/api/triage", tags=["ai_triage"])
 
@@ -56,18 +58,21 @@ async def analyze_incident_triage(
             "is_sos": incident.is_sos,
             "latitude": incident.latitude,
             "longitude": incident.longitude,
-            "image_data": getattr(incident, "image_data", None),
         },
         incident_id=incident_id,
     )
 
+    # Photos are only seen by the first assessment, so keep what it said about them
+    if incident.ai_triage and not assessment.image_assessment_hint:
+        assessment.image_assessment_hint = incident.ai_triage.image_assessment_hint
+
     # Persist in DB audit trail and update ai_state
-    await incident_service.save_ai_triage_assessment(db, incident_id, assessment)
-    await db.execute(
-        "UPDATE incidents SET ai_state = 'AVAILABLE', triage_hash = ? WHERE id = ?",
-        (new_hash, incident_id),
-    )
-    await db.commit()
+    async with transaction(db):
+        await incident_service.save_ai_triage_assessment(db, incident_id, assessment)
+        await db.execute(
+            "UPDATE incidents SET ai_state = 'AVAILABLE', triage_hash = ? WHERE id = ?",
+            (new_hash, incident_id),
+        )
 
     # Broadcast realtime event
     try:
@@ -105,25 +110,8 @@ async def verify_incident_triage(
     if not updated_incident:
         raise api_error(404, "INCIDENT_NOT_FOUND", f"No incident found with ID '{incident_id}'.")
 
-    # Broadcast verification and status change
-    try:
-        from app.realtime.socket_manager import (
-            emit_incident_status_changed,
-            sio,
-        )
-
-        await emit_incident_status_changed(updated_incident, updated_incident.status)
-        await sio.emit(
-            "incident:triage_verified",
-            {
-                "incident_id": incident_id,
-                "incident": updated_incident.model_dump(),
-                "actor": user.name,
-            },
-            room="authorities",
-        )
-    except Exception:
-        pass
+    await mission_service.announce(db, Mission(updated_incident, event="incident"))
+    await emit_incident_triage_verified(updated_incident, user.name)
 
     return IncidentSingleResponse(data=updated_incident)
 

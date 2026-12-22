@@ -50,6 +50,7 @@ async def test_atomic_assignment_and_lifecycle_advancement(client):
     assert create_res.status_code == 201
     incident_id = create_res.json()["data"]["id"]
 
+    await client.post(f"/api/triage/verify/{incident_id}", json={})
     # 2. Get available responders
     resp_list_res = await client.get("/api/responders")
     assert resp_list_res.status_code == 200

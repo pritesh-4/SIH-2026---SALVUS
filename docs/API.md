@@ -217,14 +217,15 @@ Transitions an incident along its controlled lifecycle.
 - **Request Payload:**
   ```json
   {
-    "status": "VERIFIED",
-    "actor": "dispatcher_alok"
+    "status": "VERIFIED"
   }
   ```
+- **Mission sync:** `ASSIGNED` to `ON_SCENE` need a unit that was sent, and move that unit and its assignment too. `RESOLVED` and `CANCELLED` end the mission and free the unit.
 - **Response (200 OK):** `IncidentSingleResponse` with updated status and appended audit event.
 - **Socket Emission:** `incident.response_state_changed` $\rightarrow$ `authorities` + `incident:{id}` rooms.
 - **Errors:**
   - `400 Bad Request` (`INVALID_TRANSITION`): Illegal status jump or mutation on terminal state.
+  - `400 Bad Request` (`NO_ACTIVE_ASSIGNMENT`): Mission status without a unit.
   - `403 Forbidden` (`FORBIDDEN`): Citizen actor attempting operational verification/resolution.
   - `404 Not Found` (`INCIDENT_NOT_FOUND`).
 
@@ -234,7 +235,9 @@ Transitions an incident along its controlled lifecycle.
 
 ### `POST /api/assignments`
 
-Authoritatively creates a first-class assignment linking an emergency incident to a responder unit. Synchronously updates linked responder and incident records.
+Sends a unit to a verified incident, or suggests one with `"status": "PROPOSED"`. The incident, assignment and unit change in one transaction. `POST /api/responders/{id}/assign` does the same with only `incident_id` in the body.
+
+Sending the same unit again returns the existing assignment.
 
 - **Auth:** `AUTHORITY` or `SYSTEM` role required.
 - **Request Payload:**
@@ -243,7 +246,6 @@ Authoritatively creates a first-class assignment linking an emergency incident t
     "incident_id": "909ec355-6bcf-46d4-a035-71fa2e022f42",
     "responder_id": "resp-101",
     "status": "ASSIGNED",
-    "assigned_by": "dispatcher_alok",
     "score": 94.0,
     "score_breakdown": {
       "capability": 30.0,
@@ -290,12 +292,13 @@ Authoritatively creates a first-class assignment linking an emergency incident t
   ```
 - **Socket Emissions:** `assignment.created` and `incident.response_state_changed` $\rightarrow$ `authorities` + `incident:{id}` rooms.
 - **Errors:**
-  - `400 Bad Request` (`RESPONDER_ALREADY_ASSIGNED`): Unit already assigned to an active mission.
-  - `400 Bad Request` (`INCIDENT_ALREADY_ASSIGNED`): Incident already has an active unit assigned.
+  - `409 Conflict` (`INCIDENT_NOT_VERIFIED`): A person must verify the incident first.
+  - `409 Conflict` (`RESPONDER_ALREADY_ASSIGNED`): Unit already assigned to an active mission.
+  - `409 Conflict` (`INCIDENT_ALREADY_ASSIGNED`): Incident already has an active unit assigned.
   - `400 Bad Request` (`RESPONDER_OFFLINE`): Unit is marked OFFLINE.
   - `400 Bad Request` (`TERMINAL_INCIDENT`): Cannot assign to resolved/cancelled incident.
   - `403 Forbidden`: Citizens cannot create assignments.
-  - `404 Not Found`: Incident or responder does not exist.
+  - `404 Not Found` (`INCIDENT_NOT_FOUND`, `RESPONDER_NOT_FOUND`).
 
 ---
 
@@ -308,10 +311,10 @@ Transitions assignment along its milestone progression (`PROPOSED` $\rightarrow$
   ```json
   {
     "status": "EN_ROUTE",
-    "actor": "NDRF Rescue Unit 4",
     "notes": "Vessel navigating flood bypass corridor"
   }
   ```
+- **Mission sync:** `COMPLETED` resolves the incident. `CANCELLED` returns it to `VERIFIED` so another unit can be sent. Both free the unit.
 - **Response (200 OK):** Updated `AssignmentResponse` with updated timestamp (`started_at`, `nearby_at`, etc.).
 - **Socket Emission:** `assignment.status_changed` $\rightarrow$ `authorities` + `incident:{id}` rooms.
 - **Errors:** `400 Bad Request` (`INVALID_TRANSITION`), `403 Forbidden`, `404 Not Found`.

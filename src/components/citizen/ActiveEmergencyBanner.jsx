@@ -2,7 +2,11 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { fetchActiveIncident } from '../../services/api'
 import { joinRoom, leaveRoom, subscribeToEvent } from '../../lib/realtime/socket'
-import { shouldAcceptStatusUpdate, normalizeToBackendStatus } from '../../lib/stateMachine'
+import {
+  hasUnitAssigned,
+  incidentStateFromEvent,
+  shouldAcceptStatusUpdate,
+} from '../../lib/stateMachine'
 import {
   loadEmergencyCache,
   clearEmergencyCache,
@@ -89,42 +93,31 @@ export const ActiveEmergencyBanner = () => {
     const room = `incident:${activeIncidentId}`
     joinRoom(room)
 
-    const handleStatus = (payload) => {
-      if (!isMounted) return
-      if (payload.incident_id === activeIncidentId || payload.id === activeIncidentId) {
-        const incomingStatus = normalizeToBackendStatus(payload.status)
-        setIncidentData((prev) => {
-          if (!prev) return null
-          if (!shouldAcceptStatusUpdate(prev.status, incomingStatus)) {
-            return prev
-          }
-          return { ...prev, status: incomingStatus }
+    const handleIncidentEvent = (payload) => {
+      if (!isMounted || (payload.incident_id || payload.id) !== activeIncidentId) return
+      const { status, updatedAt } = incidentStateFromEvent(payload)
+      setIncidentData((prev) => {
+        if (!prev) return null
+        const isCurrent = shouldAcceptStatusUpdate(prev.status, status, {
+          currentUpdatedAt: prev.updated_at,
+          incomingUpdatedAt: updatedAt,
         })
-      }
+        if (!isCurrent) return prev
+        return {
+          ...prev,
+          status,
+          updated_at: updatedAt || prev.updated_at,
+          assigned_responder: hasUnitAssigned(status)
+            ? payload.responder || prev.assigned_responder
+            : null,
+        }
+      })
     }
 
-    const handleAssign = (payload) => {
-      if (!isMounted) return
-      if (payload.incident_id === activeIncidentId || payload.id === activeIncidentId) {
-        const incomingStatus = normalizeToBackendStatus(payload.status || 'ASSIGNED')
-        setIncidentData((prev) => {
-          if (!prev) return null
-          const next = { ...prev }
-          if (payload.new_responder || payload.responder) {
-            next.assigned_responder = payload.new_responder || payload.responder
-          }
-          if (shouldAcceptStatusUpdate(prev.status, incomingStatus)) {
-            next.status = incomingStatus
-          }
-          return next
-        })
-      }
-    }
-
-    const unsub1 = subscribeToEvent('incident.response_state_changed', handleStatus)
-    const unsub2 = subscribeToEvent('assignment.created', handleAssign)
-    const unsub3 = subscribeToEvent('assignment.status_changed', handleAssign)
-    const unsub4 = subscribeToEvent('assignment.reassigned', handleAssign)
+    const unsub1 = subscribeToEvent('incident.response_state_changed', handleIncidentEvent)
+    const unsub2 = subscribeToEvent('assignment.created', handleIncidentEvent)
+    const unsub3 = subscribeToEvent('assignment.status_changed', handleIncidentEvent)
+    const unsub4 = subscribeToEvent('assignment.reassigned', handleIncidentEvent)
 
     return () => {
       isMounted = false

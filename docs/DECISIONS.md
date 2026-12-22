@@ -169,3 +169,13 @@ This document formally records foundational architectural decisions, rationale, 
 - **Why:** Separates UX routing guards from backend RBAC security while guaranteeing that neither role can access the other's domain or leak realtime telemetry.
 - **Trade-offs:** Requires route wrapping and location state preservation for post-login return paths.
 - **Status:** **Active / Implemented ✅**
+
+---
+
+## ADR-017: One Mission Service and One Connection per Request
+
+- **Context:** Two services moved incidents, assignments and units separately, so a cancelled incident could leave its unit stuck and a released unit could mark an incident resolved. All requests shared one SQLite connection, so simultaneous reports failed.
+- **Decision:** `mission_service.py` is the only writer of mission statuses and requires a verified incident. Every request has its own connection, and read-then-write code runs in `transaction(db)`.
+- **Why:** The three records cannot disagree, a person always confirms an incident before a unit is sent, and reports made at the same moment are all saved.
+- **Trade-offs:** SQLite allows one writer at a time, so writes queue. Move to PostgreSQL before running more than one server process.
+- **Status:** **Active / Implemented ✅**

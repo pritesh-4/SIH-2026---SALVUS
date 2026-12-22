@@ -408,7 +408,38 @@ async def _accounts(db: aiosqlite.Connection) -> None:
     """)
 
 
-MIGRATIONS = [_baseline, _accounts]
+async def _repair_missions(db: aiosqlite.Connection) -> None:
+    """Undo what older versions left behind: half-moved missions and stored copies of reports."""
+    active = "('PROPOSED', 'ASSIGNED', 'EN_ROUTE', 'NEARBY', 'ON_SCENE')"
+    working = "('ASSIGNED', 'EN_ROUTE', 'NEARBY', 'ON_SCENE')"
+    # A closed incident has no unit at work
+    await db.execute(
+        f"UPDATE assignments SET status = CASE (SELECT status FROM incidents "
+        f"WHERE id = incident_id) WHEN 'RESOLVED' THEN 'COMPLETED' ELSE 'CANCELLED' END "
+        f"WHERE status IN {active} AND incident_id IN "
+        f"(SELECT id FROM incidents WHERE status IN ('RESOLVED', 'CANCELLED'))"
+    )
+    # The assignment decides what its incident and unit are doing
+    await db.execute(
+        f"UPDATE incidents SET status = COALESCE((SELECT status FROM assignments "
+        f"WHERE incident_id = incidents.id AND status IN {working}), 'VERIFIED') "
+        f"WHERE status IN {working} OR id IN "
+        f"(SELECT incident_id FROM assignments WHERE status IN {working})"
+    )
+    await db.execute(
+        f"UPDATE responders SET assigned_incident_id = (SELECT incident_id FROM assignments "
+        f"WHERE responder_id = responders.id AND status IN {working})"
+    )
+    await db.execute(
+        f"UPDATE responders SET status = COALESCE((SELECT status FROM assignments "
+        f"WHERE responder_id = responders.id AND status IN {working}), 'AVAILABLE') "
+        f"WHERE status != 'OFFLINE'"
+    )
+    # Only the key is needed to recognise a retry
+    await db.execute("UPDATE idempotency_keys SET request_payload = NULL")
+
+
+MIGRATIONS = [_baseline, _accounts, _repair_missions]
 
 
 async def run_migrations(db: aiosqlite.Connection) -> None:

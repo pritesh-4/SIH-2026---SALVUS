@@ -57,8 +57,8 @@ def block_network(request, monkeypatch):
 
 @pytest_asyncio.fixture(scope="session")
 async def test_db():
-    """Initialize an in-memory SQLite database for the test session."""
-    db = await init_database(":memory:")
+    """Open a temporary database file for the test session. Requests connect to it separately."""
+    db = await init_database(os.path.join(tempfile.mkdtemp(prefix="salvus-test-db-"), "test.db"))
     yield db
     await close_database()
 

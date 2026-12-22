@@ -626,17 +626,10 @@ export const fetchResponderCandidates = async (incidentId) => {
 /**
  * Assign a responder unit to an incident.
  */
-export const assignResponder = async (
-  responderId,
-  incidentId,
-  status = 'ASSIGNED',
-  actor = 'authority'
-) => {
+export const assignResponder = async (responderId, incidentId) => {
   try {
     const response = await apiClient.post(`/api/responders/${responderId}/assign`, {
       incident_id: incidentId,
-      status,
-      actor,
     })
     return {
       success: true,
@@ -690,18 +683,9 @@ export const reassignResponder = async (
 /**
  * Update responder operational status or incident assignment.
  */
-export const updateResponderStatus = async (
-  responderId,
-  status,
-  assignedIncidentId = null,
-  actor = 'authority'
-) => {
+export const updateResponderStatus = async (responderId, status) => {
   try {
-    const payload = { actor }
-    if (status) payload.status = status
-    if (assignedIncidentId !== undefined) payload.assigned_incident_id = assignedIncidentId
-
-    const response = await apiClient.patch(`/api/responders/${responderId}/status`, payload)
+    const response = await apiClient.patch(`/api/responders/${responderId}/status`, { status })
     return {
       success: true,
       data: response.data.data,

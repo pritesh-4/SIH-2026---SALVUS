@@ -145,8 +145,8 @@ export const useAuthorityFleet = ({ selectedIncident = null, onIncidentRefetch =
   // 3. Actions
   // ---------------------------------------------------------------------------
   const updateStatus = useCallback(
-    async (responderId, status, assignedIncidentId = null) => {
-      const result = await apiUpdateResponderStatus(responderId, status, assignedIncidentId)
+    async (responderId, status) => {
+      const result = await apiUpdateResponderStatus(responderId, status)
       if (result.success && result.data) {
         setLiveResponders((prev) =>
           prev.map((r) => (r.id === responderId ? { ...r, ...result.data } : r))

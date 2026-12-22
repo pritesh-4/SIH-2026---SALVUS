@@ -14,6 +14,7 @@ import aiosqlite
 
 from app.auth.access import can_view_incident
 from app.auth.jwt_handler import AuthenticatedUser
+from app.db import transaction
 from app.models import (
     AITriageAssessment,
     IncidentAttachmentResponse,
@@ -27,7 +28,7 @@ from app.models import (
     ResponderResponse,
     TriageVerificationRequest,
 )
-from app.services.state_machine import is_terminal, validate_transition
+from app.services.state_machine import is_terminal
 
 # ---------------------------------------------------------------------------
 # Ticket ID generation
@@ -35,20 +36,13 @@ from app.services.state_machine import is_terminal, validate_transition
 
 
 async def _next_ticket_id(db: aiosqlite.Connection) -> str:
-    """Generate the next SV-XXXX ticket ID monotonically."""
-    cursor = await db.execute("SELECT ticket_id FROM incidents")
-    rows = await cursor.fetchall()
-    max_num = 1000
-    for r in rows:
-        t_id = r["ticket_id"]
-        if t_id and "-" in t_id:
-            try:
-                num = int(t_id.split("-")[1])
-                if num > max_num:
-                    max_num = num
-            except (IndexError, ValueError):
-                pass
-    return f"SV-{max_num + 1}"
+    """Next SV-XXXX number. Call inside a transaction, so no other report can take it first."""
+    cursor = await db.execute(
+        "SELECT MAX(CAST(SUBSTR(ticket_id, 4) AS INTEGER)) FROM incidents "
+        "WHERE ticket_id LIKE 'SV-%'"
+    )
+    highest = (await cursor.fetchone())[0]
+    return f"SV-{max(highest or 0, 1000) + 1}"
 
 
 # ---------------------------------------------------------------------------
@@ -80,10 +74,6 @@ async def _get_latest_triage(
         return None
 
 
-# In-memory store for attached scene imagery
-_incident_images: dict[str, str] = {}
-
-
 def _row_to_incident(
     row: aiosqlite.Row,
     events: list[dict] | None = None,
@@ -96,7 +86,6 @@ def _row_to_incident(
     ai_state = row["ai_state"] if "ai_state" in row_keys else "NOT_STARTED"
     triage_hash = row["triage_hash"] if "triage_hash" in row_keys else None
     inc_id = row["id"]
-    image_data = _incident_images.get(inc_id)
 
     return IncidentResponse(
         id=inc_id,
@@ -119,7 +108,6 @@ def _row_to_incident(
         events=[IncidentEventResponse(**e) for e in (events or [])],
         attachments=attachments or [],
         ai_triage=ai_triage,
-        image_data=image_data,
     )
 
 
@@ -183,7 +171,7 @@ async def _get_events_for_incident(db: aiosqlite.Connection, incident_id: str) -
 async def save_ai_triage_assessment(
     db: aiosqlite.Connection, incident_id: str, assessment: AITriageAssessment
 ) -> None:
-    """Persist an AI triage assessment in the audit table."""
+    """Add an AI assessment to the audit table. The caller commits."""
     now = datetime.now(UTC).isoformat()
     triage_id = str(uuid.uuid4())
 
@@ -206,7 +194,6 @@ async def save_ai_triage_assessment(
             now,
         ),
     )
-    await db.commit()
 
 
 async def _find_active_sos(db: aiosqlite.Connection, reporter_id: str | None) -> str | None:
@@ -226,39 +213,43 @@ async def create_incident(
     reporter_id: str | None = None,
     idempotency_key: str | None = None,
 ) -> IncidentResponse:
-    """Create a new incident with strict idempotency and deduplication."""
-    now_dt = datetime.now(UTC)
-    now = now_dt.isoformat()
-    recent_threshold = (now_dt - timedelta(seconds=5)).isoformat()
-    effective_idempotency_key = idempotency_key or payload.idempotency_key
-
-    # 1. Check explicit Idempotency Key table
-    if effective_idempotency_key:
-        cursor = await db.execute(
-            "SELECT resource_id FROM idempotency_keys "
-            "WHERE key = ? AND resource_type = 'incident' LIMIT 1",
-            (effective_idempotency_key,),
-        )
-        existing_key_row = await cursor.fetchone()
-        if existing_key_row:
-            existing = await get_incident_by_id(db, existing_key_row["resource_id"])
-            if existing:
-                return existing
-
-    # 2. One active SOS per reporter: pressing the button again returns the same emergency.
-    # Phone numbers are not used to match, because anyone can type someone else's.
-    active_sos_id = await _find_active_sos(db, reporter_id) if payload.is_sos else None
-    if active_sos_id:
-        if effective_idempotency_key:
+    """Save a report. A retry, a double tap or a second SOS returns the existing incident."""
+    key = idempotency_key or payload.idempotency_key
+    async with transaction(db):
+        incident_id = await _find_existing_report(db, payload, reporter_id, key)
+        if incident_id is None:
+            incident_id = await _insert_incident(db, payload, reporter_id)
+        if key:
             await db.execute(
-                "INSERT OR IGNORE INTO idempotency_keys "
+                "INSERT OR REPLACE INTO idempotency_keys "
                 "(key, resource_type, resource_id, created_at) VALUES (?, 'incident', ?, ?)",
-                (effective_idempotency_key, active_sos_id, now),
+                (key, incident_id, datetime.now(UTC).isoformat()),
             )
-            await db.commit()
-        return await get_incident_by_id(db, active_sos_id)
+    return await get_incident_by_id(db, incident_id)
 
-    # 3. The same person sending the same report twice within seconds is a double tap
+
+async def _find_existing_report(
+    db: aiosqlite.Connection, payload: IncidentCreate, reporter_id: str | None, key: str | None
+) -> str | None:
+    """ID of the incident that this report repeats, if any."""
+    if key:
+        cursor = await db.execute(
+            "SELECT i.id FROM idempotency_keys k JOIN incidents i ON i.id = k.resource_id "
+            "WHERE k.key = ? AND k.resource_type = 'incident'",
+            (key,),
+        )
+        row = await cursor.fetchone()
+        if row:
+            return row["id"]
+
+    # One active SOS per reporter: pressing the button again returns the same emergency.
+    # Phone numbers are not used to match, because anyone can type someone else's.
+    if payload.is_sos:
+        active_sos_id = await _find_active_sos(db, reporter_id)
+        if active_sos_id:
+            return active_sos_id
+
+    # The same person sending the same report twice within seconds is a double tap
     cursor = await db.execute(
         """
         SELECT id FROM incidents
@@ -272,98 +263,54 @@ async def create_incident(
             payload.description,
             payload.latitude,
             payload.longitude,
-            recent_threshold,
+            (datetime.now(UTC) - timedelta(seconds=5)).isoformat(),
         ),
     )
-    duplicate_row = await cursor.fetchone()
-    if duplicate_row:
-        return await get_incident_by_id(db, duplicate_row["id"])
+    row = await cursor.fetchone()
+    return row["id"] if row else None
 
+
+async def _insert_incident(
+    db: aiosqlite.Connection, payload: IncidentCreate, reporter_id: str | None
+) -> str:
     incident_id = str(uuid.uuid4())
-    ticket_id = await _next_ticket_id(db)
-
-    if payload.image_data:
-        _incident_images[incident_id] = payload.image_data
-
-    try:
-        await db.execute(
-            """
-            INSERT INTO incidents (id, ticket_id, type, severity, description,
-                reporter_name, reporter_phone, reporter_id, latitude, longitude,
-                affected_count, is_sos, status, ai_state, triage_hash, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                incident_id,
-                ticket_id,
-                payload.type.value,
-                payload.severity.value,
-                payload.description,
-                payload.reporter_name,
-                payload.reporter_phone,
-                reporter_id,
-                payload.latitude,
-                payload.longitude,
-                payload.affected_count,
-                int(payload.is_sos),
-                IncidentStatus.NEW.value,
-                "PROCESSING",
-                None,
-                now,
-                now,
-            ),
-        )
-
-        # Create the initial event
-        event_id = str(uuid.uuid4())
-        await db.execute(
-            """
-            INSERT INTO incident_events (id, incident_id, event_type,
-                previous_status, new_status, actor, created_at)
-            VALUES (?, ?, 'CREATED', NULL, ?, 'citizen', ?)
-            """,
-            (event_id, incident_id, IncidentStatus.NEW.value, now),
-        )
-
-        # Store idempotency key mapping
-        if effective_idempotency_key:
-            await db.execute(
-                """
-                INSERT INTO idempotency_keys
-                    (key, resource_type, resource_id, request_payload, created_at)
-                VALUES (?, 'incident', ?, ?, ?)
-                """,
-                (
-                    effective_idempotency_key,
-                    incident_id,
-                    payload.model_dump_json(),
-                    now,
-                ),
-            )
-
-        await db.commit()
-    except aiosqlite.IntegrityError:
-        await db.rollback()
-        # Handle concurrent race condition for same idempotency key
-        if effective_idempotency_key:
-            cursor = await db.execute(
-                "SELECT resource_id FROM idempotency_keys "
-                "WHERE key = ? AND resource_type = 'incident' LIMIT 1",
-                (effective_idempotency_key,),
-            )
-            race_row = await cursor.fetchone()
-            if race_row:
-                race_existing = await get_incident_by_id(db, race_row["resource_id"])
-                if race_existing:
-                    return race_existing
-
-        active_sos_id = await _find_active_sos(db, reporter_id) if payload.is_sos else None
-        if active_sos_id:
-            return await get_incident_by_id(db, active_sos_id)
-        raise
-
-    # Fetch and return the created incident immediately (critical-path completed)
-    return await get_incident_by_id(db, incident_id)
+    now = datetime.now(UTC).isoformat()
+    await db.execute(
+        """
+        INSERT INTO incidents (id, ticket_id, type, severity, description,
+            reporter_name, reporter_phone, reporter_id, latitude, longitude,
+            affected_count, is_sos, status, ai_state, triage_hash, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            incident_id,
+            await _next_ticket_id(db),
+            payload.type.value,
+            payload.severity.value,
+            payload.description,
+            payload.reporter_name,
+            payload.reporter_phone,
+            reporter_id,
+            payload.latitude,
+            payload.longitude,
+            payload.affected_count,
+            int(payload.is_sos),
+            IncidentStatus.NEW.value,
+            "PROCESSING",
+            None,
+            now,
+            now,
+        ),
+    )
+    await db.execute(
+        """
+        INSERT INTO incident_events (id, incident_id, event_type,
+            previous_status, new_status, actor, created_at)
+        VALUES (?, ?, 'CREATED', NULL, ?, 'citizen', ?)
+        """,
+        (str(uuid.uuid4()), incident_id, IncidentStatus.NEW.value, now),
+    )
+    return incident_id
 
 
 async def get_all_incidents(db: aiosqlite.Connection) -> list[IncidentResponse]:
@@ -393,58 +340,6 @@ async def get_incident_by_id(db: aiosqlite.Connection, incident_id: str) -> Inci
     return _row_to_incident(row, events, triage, attachments)
 
 
-async def update_incident_status(
-    db: aiosqlite.Connection,
-    incident_id: str,
-    new_status: str,
-    actor: str = "authority",
-) -> IncidentResponse | None:
-    """Transition an incident to a new status. Returns None if incident not found.
-
-    Raises ValueError if the transition is invalid.
-    """
-    cursor = await db.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,))
-    row = await cursor.fetchone()
-    if not row:
-        return None
-
-    current_status = row["status"]
-
-    # Idempotent no-op if status is unchanged
-    if current_status == new_status:
-        return await get_incident_by_id(db, incident_id)
-
-    # Validate the transition
-    if not validate_transition(current_status, new_status):
-        if is_terminal(current_status):
-            raise ValueError(
-                f"Incident is in terminal state '{current_status}' and cannot be transitioned."
-            )
-        raise ValueError(f"Invalid transition: '{current_status}' → '{new_status}' is not allowed.")
-
-    now = datetime.now(UTC).isoformat()
-
-    # Update the incident
-    await db.execute(
-        "UPDATE incidents SET status = ?, updated_at = ? WHERE id = ?",
-        (new_status, now, incident_id),
-    )
-
-    # Create the status change event
-    event_id = str(uuid.uuid4())
-    await db.execute(
-        """
-        INSERT INTO incident_events (id, incident_id, event_type,
-            previous_status, new_status, actor, created_at)
-        VALUES (?, ?, 'STATUS_CHANGE', ?, ?, ?, ?)
-        """,
-        (event_id, incident_id, current_status, new_status, actor, now),
-    )
-
-    await db.commit()
-    return await get_incident_by_id(db, incident_id)
-
-
 async def verify_incident_triage(
     db: aiosqlite.Connection,
     incident_id: str,
@@ -455,6 +350,13 @@ async def verify_incident_triage(
     Atomically updates review status, applies operator overrides, updates incident severity/type,
     transitions status to VERIFIED, and logs an auditable TRIAGE_VERIFIED event.
     """
+    async with transaction(db):
+        return await _apply_verification(db, incident_id, payload)
+
+
+async def _apply_verification(
+    db: aiosqlite.Connection, incident_id: str, payload: TriageVerificationRequest
+) -> IncidentResponse | None:
     incident = await get_incident_by_id(db, incident_id)
     if not incident:
         return None
@@ -633,42 +535,25 @@ async def verify_incident_triage(
         ),
     )
 
-    await db.commit()
-
-    # Dispatch citizen notification for verified incident
-    if target_status == IncidentStatus.VERIFIED.value and incident.reporter_id:
-        try:
-            from app.auth.jwt_handler import UserRole
-            from app.models.notification import NotificationPriority, NotificationType
-            from app.services import notification_service
-
-            await notification_service.create_notification(
-                db=db,
-                recipient_id=incident.reporter_id,
-                recipient_role=UserRole.CITIZEN,
-                type=NotificationType.INCIDENT_VERIFIED,
-                priority=NotificationPriority.IMPORTANT,
-                title="Distress Verified by Command",
-                message=(
-                    f"Emergency #{incident.ticket_id} verified by emergency dispatch coordinators. "
-                    f"Coordinating response unit."
-                ),
-                incident_id=incident.id,
-                dedup_key=f"incident:{incident.id}:verified",
-                metadata={"ticket_id": incident.ticket_id, "status": "VERIFIED"},
-            )
-        except Exception:
-            pass
-
     return await get_incident_by_id(db, incident_id)
 
 
 async def reset_demo_database(db: aiosqlite.Connection) -> None:
     """Clear all incidents, events, triage assessments and re-seed default demo scenarios."""
-    await db.execute("DELETE FROM incident_events")
-    await db.execute("DELETE FROM ai_triage_assessments")
-    await db.execute("DELETE FROM incidents")
-    await db.commit()
+    async with transaction(db):
+        for table in (
+            "assignments",
+            "incident_events",
+            "ai_triage_assessments",
+            "idempotency_keys",
+            "incidents",
+        ):
+            await db.execute(f"DELETE FROM {table}")
+        # Their missions are gone, so units go back to standby
+        await db.execute(
+            "UPDATE responders SET assigned_incident_id = NULL, "
+            "status = CASE status WHEN 'OFFLINE' THEN 'OFFLINE' ELSE 'AVAILABLE' END"
+        )
 
     from app.db.seed import seed_database
 

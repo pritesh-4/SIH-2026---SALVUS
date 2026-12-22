@@ -16,13 +16,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import config
-from app.db import close_database, init_database
+from app.db import DatabaseMiddleware, close_database, init_database
 from app.db.seed import cleanup_legacy_demo_records, disable_demo_accounts, seed_database
 from app.middleware import (
     CorrelationIdMiddleware,
     PayloadLimitMiddleware,
     RequestLoggingMiddleware,
     SecurityHeadersMiddleware,
+    dispatch_error_handler,
     generic_exception_handler,
     http_exception_handler,
     validation_exception_handler,
@@ -43,6 +44,7 @@ from app.routes.shelters import router as shelters_router
 from app.routes.simulation import router as simulation_router
 from app.routes.triage import router as triage_router
 from app.routes.users import router as users_router
+from app.services.mission_service import DispatchError
 from app.services.user_service import bootstrap_admin
 
 logger = logging.getLogger("salvus")
@@ -85,6 +87,7 @@ app = FastAPI(
 )
 
 # --- Middleware (Executed in reverse order of addition) ---
+app.add_middleware(DatabaseMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(PayloadLimitMiddleware)
 app.add_middleware(RequestLoggingMiddleware)
@@ -102,6 +105,7 @@ app.add_middleware(
 
 # --- Error handlers ---
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(DispatchError, dispatch_error_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(StarletteHTTPException, http_exception_handler)
 app.add_exception_handler(Exception, generic_exception_handler)

@@ -472,7 +472,6 @@ class IncidentResponse(BaseModel):
     events: list[IncidentEventResponse] = []
     attachments: list[IncidentAttachmentResponse] = Field(default_factory=list)
     ai_triage: AITriageAssessment | None = None
-    image_data: str | None = None
     access_token: str | None = None
 
 
@@ -506,19 +505,15 @@ class IncidentActiveLookupResponse(BaseModel):
 
 
 class ResponderStatusUpdate(BaseModel):
-    """Payload for updating responder status or incident assignment."""
+    """Payload for reporting a unit's status. Units get missions through /assign."""
 
-    status: ResponderStatus | None = None
-    assigned_incident_id: str | None = None
-    actor: str = Field(default="authority", max_length=200)
+    status: ResponderStatus
 
 
 class ResponderAssignmentRequest(BaseModel):
     """Payload for assigning a responder unit to an incident."""
 
     incident_id: str
-    status: ResponderStatus = ResponderStatus.ASSIGNED
-    actor: str = Field(default="authority", max_length=200)
 
 
 class ResponderReassignRequest(BaseModel):
