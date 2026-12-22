@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 
 from app.adapters.facilities.base import BaseFacilityProvider
+from app.models import SourceStatus
 from app.models.facility import FacilityCategory, FacilityModel
 from app.utils.geospatial import (
     format_straight_line_distance,
@@ -39,8 +40,8 @@ CATEGORY_GOOGLE_TYPES_MAPPING: dict[FacilityCategory, list[str]] = {
     FacilityCategory.PHARMACY: ["pharmacy", "drugstore"],
     FacilityCategory.POLICE: ["police"],
     FacilityCategory.FIRE_STATION: ["fire_station"],
-    FacilityCategory.AMBULANCE: ["hospital", "emergency_room"],
-    FacilityCategory.SAFE_PLACE: ["community_center", "city_hall", "civic_centre"],
+    FacilityCategory.AMBULANCE: ["hospital"],
+    FacilityCategory.SAFE_PLACE: ["community_center", "city_hall"],
     FacilityCategory.OTHER: ["local_government_office"],
 }
 
@@ -195,41 +196,20 @@ class GooglePlacesFacilityProvider(BaseFacilityProvider):
                     ):
                         facilities.append(fac)
 
-                self.log_query_observability(
-                    category=category.value,
-                    lat=lat,
-                    lon=lon,
-                    radius_m=clamped_radius,
-                    result_count=len(facilities),
-                    duration_ms=duration_ms,
-                    status="OK" if facilities else "EMPTY",
-                )
+                self.update_health(SourceStatus.AVAILABLE, latency_ms=duration_ms)
                 return facilities, "OK" if facilities else "EMPTY"
 
-            status_str = "UNAVAILABLE" if resp.status_code >= 500 else "PROVIDER_UNAVAILABLE"
-            self.log_query_observability(
-                category=category.value,
-                lat=lat,
-                lon=lon,
-                radius_m=clamped_radius,
-                result_count=0,
-                duration_ms=duration_ms,
-                status=status_str,
-                error=f"HTTP {resp.status_code}",
+            logger.warning(f"[GooglePlacesProvider] HTTP {resp.status_code}: {resp.text[:200]}")
+            self.update_health(
+                SourceStatus.FAILED, latency_ms=duration_ms, error=f"HTTP {resp.status_code}"
             )
-            return [], status_str
-        except Exception as exc:
-            duration_ms = (time.perf_counter() - start_t) * 1000.0
-            self.log_query_observability(
-                category=category.value,
-                lat=lat,
-                lon=lon,
-                radius_m=clamped_radius,
-                result_count=0,
-                duration_ms=duration_ms,
-                status="UNAVAILABLE",
-                error=str(exc),
-            )
+            return [], "UNAVAILABLE"
+        except httpx.TimeoutException:
+            self.update_health(SourceStatus.FAILED, error="Request timeout")
+            return [], "TIMEOUT"
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning(f"[GooglePlacesProvider] Search failed: {exc!r}")
+            self.update_health(SourceStatus.FAILED, error=str(exc))
             return [], "UNAVAILABLE"
         finally:
             if should_close:

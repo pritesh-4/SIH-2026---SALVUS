@@ -38,15 +38,15 @@ DEFAULT_TIMEOUT_SECONDS = 7.5
 
 # Geoapify category mapping
 CATEGORY_GEOAPIFY_MAPPING: dict[FacilityCategory, str] = {
-    FacilityCategory.HOSPITAL: "healthcare.hospital,healthcare.clinic",
+    FacilityCategory.HOSPITAL: "healthcare.hospital,healthcare.clinic_or_praxis.general",
     FacilityCategory.PHARMACY: "healthcare.pharmacy",
     FacilityCategory.POLICE: "service.police",
     FacilityCategory.FIRE_STATION: "service.fire_station",
-    FacilityCategory.AMBULANCE: "healthcare.hospital,emergency",
+    FacilityCategory.AMBULANCE: "healthcare.hospital,emergency.ambulance_station",
     FacilityCategory.SAFE_PLACE: (
-        "building.community_centre,service.social_facility.shelter,emergency"
+        "activity.community_center,service.social_facility.shelter,emergency.assembly_point"
     ),
-    FacilityCategory.OTHER: "amenity.public_facility,emergency",
+    FacilityCategory.OTHER: "office.government",
 }
 
 
