@@ -808,7 +808,7 @@ pytest -v
 
 > [!IMPORTANT]
 > **Database Persistence Notice:**
-> The Blueprint uses Render's Free plan, which has no disk: accounts, incidents and photos are erased on every restart, deploy and after 15 idle minutes. That is fine for a demo, not for real use. To keep data, switch to a paid plan with a disk as described in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+> The Blueprint uses Render's Free plan, which has no disk: accounts, incidents and photos are erased on every restart, deploy and after 15 idle minutes. It also sets `DEMO_MODE=true`, which loads sample data on each start and opens the public demo logins. That is fine for a demo, not for real use: set `DEMO_MODE=false` first. To keep data, switch to a paid plan with a disk as described in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ---
 

@@ -53,7 +53,7 @@ The repository provides a complete Infrastructure as Code blueprint in [`render.
 6. Fill in `CORS_ORIGIN` (the address of your website), `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`, and the optional AI keys (`GEMINI_API_KEY`, `GROQ_API_KEY`).
 7. Click **Apply**.
 
-The backend uses the **Free** plan. It has no disk, so all data is lost on every restart (see section 5).
+The backend uses the **Free** plan. It has no disk, so all data is lost on every restart (see section 5). The Blueprint sets `DEMO_MODE=true`, which reloads sample data on each start and opens the public demo logins. Set it to `false` before any real use.
 
 ---
 

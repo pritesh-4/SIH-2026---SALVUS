@@ -30,9 +30,10 @@ services:
         sync: false
       - key: DATABASE_PATH
         value: data/salvus.db
-      # 'true' opens the public demo logins and simulation tools to everyone. Never on a real system.
+      # Loads sample units, shelters and incidents on every start, and opens the public demo logins
+      # and simulation tools to everyone. Set to 'false' before any real use.
       - key: DEMO_MODE
-        value: 'false'
+        value: 'true'
       # First authority login, created once on a database that has none (password: 10+ characters)
       - key: BOOTSTRAP_ADMIN_EMAIL
         sync: false
