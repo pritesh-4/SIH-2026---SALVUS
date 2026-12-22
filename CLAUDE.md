@@ -67,7 +67,8 @@ It is defined twice and the copies must stay in sync: `backend/app/services/stat
 - Read settings through `app/config.py`, at call time. Providers read their own keys.
 - Never swallow an exception silently: catch the exact type, or log it. The `emit_*` helpers already catch and log, so they need no `try`.
 - To change the schema, append a function to `MIGRATIONS` in `db/migrations.py`; each runs once, in a transaction, tracked by SQLite's `user_version`. Never edit one that has shipped. There is no Alembic. A new table also needs a `DELETE` in the `reset_seed_tables` fixture in `tests/conftest.py`.
-- Most Pydantic models are in `app/models/__init__.py`; facility, notification and profile models have their own files.
+- Pydantic models live in `app/models/`, one file per domain. Import them from `app.models`, and add new ones to its `__init__.py`.
+- Distances come from `app/utils/geospatial.py`. Nearby places go through `adapters/facilities/orchestrator.py`.
 - External integrations are swappable providers with fallbacks: hazard feeds (`adapters/`, one failed feed never blocks the others), nearby places (`adapters/facilities/`), file storage (`storage/`) and SMS (`services/sms/`). Storage and SMS are chosen by `STORAGE_PROVIDER` and `SMS_PROVIDER`.
 - Wrap code that reads and then writes in `async with transaction(db):`. Inside it, call nothing that commits by itself, such as `create_notification`.
 - Tests use a temporary database file reseeded before each test and cannot reach the network, except those marked `@pytest.mark.live`. `SALVUS_LIVE_TESTS=1` opens it for the whole suite. The `client` fixture is authenticated as an authority; use `anon_client`, or pass `citizen_headers` / `responder_headers`, to test access rules.
@@ -90,9 +91,6 @@ On the frontend, use the helpers in `src/lib/realtime/socket.js` (`joinRoom`, `s
 - Backend: `DEMO_MODE=true` seeds a demo scenario and enables the demo logins and `/api/simulation`. Without it, startup deletes the known demo records and locks accounts that still use a demo password; `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` create the first authority.
 - Frontend: `?demo=true` or `localStorage.salvus_demo_mode` allows falling back to `src/data/` mocks when the API fails. Outside demo mode, show a stale or unavailable state, never mock data.
 
-## Docs that have drifted
+## Docs
 
-`docs/` has a file per topic (`API.md`, `DATABASE.md`, `REALTIME.md`, and ADRs in `DECISIONS.md`). Trust the code where they disagree:
-
-- Test counts in the README and docs are out of date and contradict each other.
-- `scripts/test-realtime-loop.mjs` listens for old colon-style events (`incident:new`) and joins `authorities` without a token, so it does not work against the current server.
+`docs/` has a file per topic (`API.md`, `DATABASE.md`, `REALTIME.md`, and ADRs in `DECISIONS.md`). Trust the code where they disagree.

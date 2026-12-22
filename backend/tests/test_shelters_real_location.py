@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.models import PlaceCategory, PlaceModel, PlaceProvenance
+from app.models import PlaceCategory, PlaceFreshness, PlaceModel, PlaceProvenance
 from app.services import places_service, shelter_service
 
 
@@ -67,33 +67,31 @@ async def test_salt_lake_location_returns_salvus_verified(test_db):
 async def test_mapped_facility_capacity_truth(test_db, monkeypatch):
     """Mapped facility from OSM must NEVER fabricate bed counts (available_beds is None)."""
 
-    # Mock nearby places provider returning an OSM mapped community shelter
-    class MockProvider:
-        async def fetch_nearby(self, lat, lon, radius_m, categories=None, client=None):
-            return [
-                PlaceModel(
-                    id="osm-node-998877",
-                    source="OpenStreetMap",
-                    source_id="node/998877",
-                    provenance=PlaceProvenance.OSM_MAPPED,
-                    category=PlaceCategory.SHELTER,
-                    name="Rourkela Community Hall",
-                    latitude=22.2620,
-                    longitude=84.9050,
-                    address="Sector 2, Jhirpani",
-                    city="Rourkela",
-                    phone="+91-661-2400000",
-                    website=None,
-                    opening_hours=None,
-                    distance_km=0.35,
-                    distance_meters=350.0,
-                    distance_formatted="Approx. 350 m",
-                    fetched_at="2026-08-29T11:00:00Z",
-                    amenities=["Wheelchair Accessible"],
-                )
-            ]
+    hall = PlaceModel(
+        id="osm-node-998877",
+        source="OpenStreetMap",
+        source_id="node/998877",
+        provenance=PlaceProvenance.OSM_MAPPED,
+        category=PlaceCategory.SHELTER,
+        name="Rourkela Community Hall",
+        latitude=22.2620,
+        longitude=84.9050,
+        address="Sector 2, Jhirpani",
+        city="Rourkela",
+        phone="+91-661-2400000",
+        website=None,
+        opening_hours=None,
+        distance_km=0.35,
+        distance_meters=350.0,
+        distance_formatted="350 m away",
+        fetched_at="2026-08-29T11:00:00Z",
+        amenities=["Wheelchair Accessible"],
+    )
 
-    monkeypatch.setattr(places_service, "get_provider", lambda: MockProvider())
+    async def one_mapped_hall(**_):
+        return [hall], False, PlaceFreshness.FRESH, "OK"
+
+    monkeypatch.setattr(places_service, "get_nearby_places", one_mapped_hall)
 
     # Query for Rourkela
     recommendations = await shelter_service.get_recommended_shelters(
@@ -114,7 +112,7 @@ async def test_mapped_facility_capacity_truth(test_db, monkeypatch):
     assert mapped_shl.available_beds is None
     assert mapped_shl.status is None  # Status is not guessed
     assert mapped_shl.contact_phone == "+91-661-2400000"
-    assert mapped_shl.distance_formatted == "Approx. 350 m"
+    assert mapped_shl.distance_formatted == "350 m away"
 
 
 @pytest.mark.asyncio

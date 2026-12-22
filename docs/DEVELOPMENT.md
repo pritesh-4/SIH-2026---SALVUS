@@ -117,7 +117,7 @@ A task or Pull Request is considered complete only when:
 - [x] Code passes `npm run lint` with 0 warnings and 0 errors.
 - [x] Code passes `npm run format:check` with 0 formatting discrepancies.
 - [x] Production frontend build compiles cleanly via `npm run build`.
-- [x] Backend test suite passes **all 268 automated tests** (`pytest -v`) with 0 regressions.
+- [x] Backend test suite passes completely (`pytest -v`) with 0 regressions.
 - [x] Python code passes Ruff linting (`ruff check app tests`).
 - [x] Dockerfile builds cleanly (`docker compose build` / `docker build backend/`).
 - [x] Every visible button triggers a real in-app action, modal drawer, or route (no dead UI).

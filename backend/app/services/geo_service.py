@@ -22,6 +22,7 @@ from app.models import (
     NormalizedAlert,
     RelevanceLevel,
 )
+from app.utils.geospatial import haversine_distance_km
 
 
 def normalize_district_name(name: str | None) -> str:
@@ -313,19 +314,6 @@ def format_alert_distance_label(
         return f"{dist_km:.1f} km away"
 
     return None
-
-
-def haversine_distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Calculate the great-circle distance between two GPS coordinates in kilometers."""
-    radius_km = 6371.0
-    dlat = math.radians(lat2 - lat1)
-    dlon = math.radians(lon2 - lon1)
-    a = (
-        math.sin(dlat / 2) ** 2
-        + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2) ** 2
-    )
-    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-    return round(radius_km * c, 2)
 
 
 def is_point_in_polygon(lat: float, lon: float, polygon: list[list[float]]) -> bool:

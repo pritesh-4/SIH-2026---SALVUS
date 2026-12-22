@@ -32,7 +32,7 @@ export const PlaceDetailPanel = ({
   const normalizedUrl = normalizeWebsiteUrl(place.website)
 
   const distanceStr = place.distance_formatted
-    ? `${place.distance_formatted.replace('Approx. ', '')} (straight-line)`
+    ? `${place.distance_formatted} (straight-line)`
     : place.distance_km != null
       ? `${place.distance_km.toFixed(1)} km away (straight-line)`
       : 'Distance unknown'

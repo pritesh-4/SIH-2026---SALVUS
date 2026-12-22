@@ -47,7 +47,7 @@ from app.models import (
     ScoreBreakdown,
 )
 from app.services.candidate_generation import evaluate_responder_eligibility
-from app.services.routing_service import haversine_distance_km
+from app.utils.geospatial import haversine_distance_km
 
 # ---------------------------------------------------------------------------
 # Centralized Auditable Scoring Configuration (Total Max = 100)

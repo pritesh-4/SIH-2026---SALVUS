@@ -18,7 +18,7 @@ export const PlaceCard = ({ place, isSelected = false, onSelect, onViewDetails }
   const catInfo = getCategoryInfo(place.category)
   const provBadge = getProvenanceBadge(place.provenance)
   const distanceStr = place.distance_formatted
-    ? `${place.distance_formatted.replace('Approx. ', '')} away`
+    ? place.distance_formatted
     : place.distance_km != null
       ? place.distance_km < 1
         ? `${Math.round(place.distance_km * 1000)} m away`

@@ -12,12 +12,16 @@ __pycache__/
 *$py.class
 .pytest_cache/
 .ruff_cache/
+
+# Local databases and uploaded photos
 *.db
+*.db-journal
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
-backend/data/
-data/
-
+/data/
+/backend/data/
 
 # Production build output
 dist
@@ -26,10 +30,6 @@ dist-ssr
 # Environment files & Secrets (CRITICAL)
 .env
 .env.*
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
 !.env.example
 
 # Logs
@@ -45,6 +45,10 @@ lerna-debug.log*
 coverage
 *.lcov
 .nyc_output
+
+# Local tool settings
+.vercel
+.claude/settings.local.json
 
 # Editor directories and files
 .vscode/*

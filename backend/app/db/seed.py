@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime
 
 from app.auth.password import hash_password, verify_password
+from app.services.ai.heuristic_provider import HeuristicProvider
 
 logger = logging.getLogger("salvus.db")
 
@@ -481,9 +482,7 @@ async def seed_operational_dataset(db) -> dict:
         )
 
         # Seed initial AI triage decision-support assessment
-        from app.services.ai_triage_service import _local_heuristic_triage
-
-        triage_assessment = _local_heuristic_triage(inc)
+        triage_assessment = await HeuristicProvider().evaluate(inc)
         if inc["status"] in ("VERIFIED", "ASSIGNED", "EN_ROUTE", "NEARBY", "ON_SCENE", "RESOLVED"):
             triage_assessment.review_status = "VERIFIED"
             triage_assessment.needs_review = False

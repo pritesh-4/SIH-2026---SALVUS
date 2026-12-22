@@ -45,7 +45,7 @@ from app.services import (
     responder_service,
 )
 from app.services.allocation_engine import rank_and_explain_candidates
-from app.services.routing_service import haversine_distance_km
+from app.utils.geospatial import haversine_distance_km
 
 router = APIRouter(prefix="/api/responders", tags=["responders"])
 

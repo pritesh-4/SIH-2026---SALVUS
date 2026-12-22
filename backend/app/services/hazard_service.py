@@ -91,13 +91,6 @@ def clear_hazard_cache() -> None:
         feed.clear_cache()
 
 
-def format_distance(distance_km: float) -> str:
-    """Format distance in km into a human-readable string."""
-    if distance_km < 1.0:
-        return f"Approx. {int(round(distance_km * 1000))} m"
-    return f"Approx. {distance_km:.1f} km"
-
-
 def get_source_statuses() -> dict[str, SourceStatus]:
     """Retrieve operational status dictionary for all external alert sources."""
     return {feed.source_id: feed.get_health().status for feed in _all_feeds}

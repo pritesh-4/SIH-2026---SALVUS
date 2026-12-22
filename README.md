@@ -736,7 +736,7 @@ cp .env.example .env
 # Start the combined FastAPI + Socket.IO server (runs on http://localhost:8000)
 uvicorn app.main:combined_asgi_app --reload --host 0.0.0.0 --port 8000
 
-# Run full backend test suite (467 tests)
+# Run full backend test suite
 pytest -v
 ```
 
@@ -767,7 +767,6 @@ pytest -v
 | `OSRM_BASE_URL`                                      |     Yes     | `https://router.project-osrm.org` | Server Config  | OSRM routing engine API base URL               |
 | `GEMINI_API_KEY`                                     |  Optional   | `""`                              | Server Secret  | Google Gemini API key for live AI triage       |
 | `GROQ_API_KEY`                                       |  Optional   | `""`                              | Server Secret  | Groq Cloud API key for Llama-3.3 fallback      |
-| `OPENAI_API_KEY`                                     |  Optional   | `""`                              | Server Secret  | Optional OpenAI API key                        |
 
 ---
 
@@ -801,7 +800,7 @@ pytest -v
 
 ### Backend $\rightarrow$ Render
 
-1. Deploy using the included [`render.yaml`](render.yaml) Blueprint or create a Python Web Service.
+1. Deploy using the included [`render.yaml`](render.yaml) Blueprint (it asks for `CORS_ORIGIN`, `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`) or create a Python Web Service.
 2. Root Directory: `backend`.
 3. Build Command: `pip install --upgrade pip && pip install -r requirements.txt`.
 4. Start Command: `uvicorn app.main:combined_asgi_app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'`.
@@ -809,7 +808,7 @@ pytest -v
 
 > [!IMPORTANT]
 > **Database Persistence Notice:**
-> On the Render Free tier, the filesystem is ephemeral and resets on service restarts. The `DEMO_MODE=true` flag automatically reseeds the active disaster response grid. For permanent production persistence, mount a Render Persistent Disk at `/var/data` and set `DATABASE_PATH=/var/data/salvus.db`.
+> The Blueprint uses Render's paid Starter plan with a disk at `/var/data`, which holds the database and the photos. Render's Free plan has no disk: every restart erases all data, so use it only for a demo with `DEMO_MODE=true`.
 
 ---
 
@@ -818,11 +817,11 @@ pytest -v
 Salvus enforces strict code quality gates across frontend and backend:
 
 ```bash
-# 1. Run full backend test suite (467 automated tests)
+# 1. Run full backend test suite
 cd backend
 pytest -v
 
-# 2. Run full frontend unit test suite (123 automated tests)
+# 2. Run full frontend unit test suite
 npm test
 
 # 3. Run automated linting and formatting quality checks
@@ -832,54 +831,7 @@ ruff check backend
 ruff format --check backend
 ```
 
-### Verified Test Benchmarks:
-
-- **Total Backend Tests:** **467 Passing** across 37 test suites (0 failures, 0 errors)
-  - `test_state_machine.py`: 64 tests (Forward-only finite state machine transitions, ranks, invariants)
-  - `test_attachments.py`: 33 tests (Evidence upload, validation, checksums, storage)
-  - `test_places.py`: 26 tests (Overpass integration, facility normalization, emergency filtering)
-  - `test_allocation_engine.py`: 21 tests (Deterministic 6-factor scoring and tie-breaking)
-  - `test_ai_triage_hardening.py`: 20 tests (PII redaction, timeout failover, malformed JSON recovery)
-  - `test_geo_relevance_engine.py`: 18 tests (Spatial proximity decay, bounding boxes)
-  - `test_dynamic_recommendations.py`: 18 tests (Dynamic candidate evaluation under load)
-  - `test_auth_foundation.py`: 16 tests (JWT authentication, hashing, token expiry)
-  - `test_ai_triage.py`: 14 tests (Schema validation, facts vs inference separation)
-  - `test_incident_api.py`: 14 tests (Distress beacon ingestion & deduplication)
-  - `test_routing_service.py`: 14 tests (OSRM integration & 15-waypoint fallback corridors)
-  - `test_facility_engine.py`: 12 tests (Shelter capacity & triage facility evaluation)
-  - `test_location_intelligence.py`: 12 tests (Defensive accuracy tier calculation)
-  - `test_security_hardening.py`: 11 tests (RBAC guards & HTTP security headers)
-  - `test_candidate_generation.py`: 11 tests (Operational eligibility hard filtering)
-  - `test_assignments_api.py`: 11 tests (Assignment domain REST endpoints)
-  - `test_duplicate_and_idempotency.py`: 10 tests (Idempotency key enforcement & race locks)
-  - `test_async_intelligence.py`: 10 tests (Background telemetry workers & queueing)
-  - `test_alert_contract.py`: 9 tests (Hazard normalization & alert contract schemas)
-  - `test_phase5_intelligence.py`: 9 tests (Grounded situation summary generation)
-  - `test_external_adapters.py`: 9 tests (Open-Meteo & USGS feed adapters)
-  - `test_role_routing_backend.py`: 8 tests (Role-based route authorization)
-  - `test_responders_api.py`: 8 tests (Fleet lifecycle & radio status)
-  - `test_profile_api.py`: 7 tests (Citizen profile identity & medical management)
-  - `test_emergency_rehydration.py`: 7 tests (Offline state rehydration & recovery)
-  - `test_emergency_hydration_idempotency.py`: 6 tests (Hydration idempotency locks)
-  - `test_production_deployment.py`: 6 tests (Render health & CORS config)
-  - `test_shelters_api.py`: 6 tests (Shelter logistics & bed capacity)
-  - `test_observability_and_resilience.py`: 6 tests (Correlation ID propagation & telemetry)
-  - `test_rescue_loop_failure_injection.py`: 6 tests (Adversarial failure injection & recovery)
-  - `test_weather_intelligence.py`: 6 tests (Precipitation curves & forecast models)
-  - `test_disaster_intelligence.py`: 5 tests (Disaster signal aggregation)
-  - `test_emergency_readiness_api.py`: 5 tests (Emergency contacts CRUD & promotion)
-  - `test_shelters_real_location.py`: 5 tests (Geospatial shelter proximity calculations)
-  - `test_assignment_flow.py`: 4 tests (Transactional state consistency)
-  - `test_realtime_assignment_sync.py`: 4 tests (WebSocket assignment synchronization)
-  - `test_realtime_dispatch_loop.py`: 3 tests (End-to-end realtime dispatch loop)
-- **Total Frontend Unit Tests:** **123 Passing** across 19 test files (0 failures)
-  - Places pipeline & facility normalization
-  - Emergency readiness profile service & single-primary contact promotion
-  - Realtime listener hygiene & request-storm mitigation
-  - Multi-tab synchronization & offline rehydration
-  - Adversarial QA (out-of-order packets, duplicate event idempotency, cache corruption recovery)
-  - Defensive geolocation accuracy tiers & landmark fallbacks
-  - State machine transition invariants & role route guards
+The backend tests cover the state machine, missions, access rules, triage, allocation, hazard feeds, places, photos, SMS and accounts. `test_live_mission.py` starts a real server and follows a whole rescue over live connections. The frontend tests cover the state machine, realtime handling, offline recovery, places, alerts and role routing. See [`docs/TESTING.md`](docs/TESTING.md).
 
 ---
 
@@ -901,7 +853,7 @@ For in-depth architectural and operational specifications, consult the [`docs/`]
 - 🎬 **[DEMO.md](docs/DEMO.md):** Judge-ready Golden Demo presentation script and simulation controls.
 - 🗺️ **[ROADMAP.md](docs/ROADMAP.md):** Project milestones from completed deliverables to future scale horizons.
 - ⚖️ **[DECISIONS.md](docs/DECISIONS.md):** 14 Architecture Decision Records (ADR-001 through ADR-014).
-- 📸 **[EVIDENCE_SECURITY_AND_AI_VISION.md](docs/EVIDENCE_SECURITY_AND_AI_VISION.md):** Photo attachment security, client validation, and checksum verification.
+- 📸 **[EVIDENCE_SECURITY.md](docs/EVIDENCE_SECURITY.md):** Photo attachment security, client validation, and checksum verification.
 - 🔒 **[GPS_AND_PRIVACY.md](docs/GPS_AND_PRIVACY.md):** Geolocation privacy bounds, emergency-only tracking, and accuracy tiers.
 - 🌐 **[DATA_SOURCES.md](docs/DATA_SOURCES.md):** External data source integration, Open-Meteo, USGS, and Overpass OpenStreetMap.
 - 💻 **[DEVELOPMENT.md](docs/DEVELOPMENT.md):** Developer onboarding, local workflow, and environment hygiene.

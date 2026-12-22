@@ -44,6 +44,45 @@ DEFAULT_NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 DEFAULT_TIMEOUT_SECONDS = 4.0
 
 
+# OpenStreetMap tags searched for each category
+OSM_TAGS: dict[FacilityCategory, tuple[str, ...]] = {
+    FacilityCategory.HOSPITAL: (
+        '["amenity"="hospital"]',
+        '["healthcare"="hospital"]',
+        '["amenity"="clinic"]',
+        '["healthcare"="clinic"]',
+        '["amenity"="doctors"]',
+    ),
+    FacilityCategory.PHARMACY: (
+        '["amenity"="pharmacy"]',
+        '["shop"="chemist"]',
+        '["shop"="pharmacy"]',
+        '["healthcare"="pharmacy"]',
+    ),
+    FacilityCategory.POLICE: (
+        '["amenity"="police"]',
+        '["amenity"="police_outpost"]',
+        '["amenity"="police_station"]',
+        '["office"="government"]["government"="police"]',
+    ),
+    FacilityCategory.FIRE_STATION: (
+        '["amenity"="fire_station"]',
+        '["emergency"="fire_station"]',
+        '["emergency"="fire_service"]',
+    ),
+    FacilityCategory.AMBULANCE: (
+        '["emergency"="ambulance_station"]',
+        '["emergency"="disaster_response"]',
+    ),
+    FacilityCategory.SAFE_PLACE: (
+        '["emergency"="evacuation_centre"]',
+        '["emergency"="shelter"]',
+        '["amenity"="community_centre"]',
+        '["amenity"="townhall"]',
+    ),
+}
+
+
 class OSMFacilityProvider(BaseFacilityProvider):
     """OpenStreetMap Overpass and Nominatim facility provider."""
 
@@ -73,58 +112,15 @@ class OSMFacilityProvider(BaseFacilityProvider):
         categories: list[FacilityCategory] | None = None,
     ) -> str:
         """Construct compact, high-efficiency Overpass QL query."""
-        cat_set = set(categories) if categories else set(FacilityCategory)
-        clauses: list[str] = []
-
-        if FacilityCategory.HOSPITAL in cat_set:
-            clauses.append(f'node["amenity"="hospital"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'way["amenity"="hospital"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["healthcare"="hospital"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["amenity"="clinic"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'way["amenity"="clinic"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["healthcare"="clinic"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["amenity"="doctors"](around:{radius_m},{lat},{lon});')
-
-        if FacilityCategory.PHARMACY in cat_set:
-            clauses.append(f'node["amenity"="pharmacy"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'way["amenity"="pharmacy"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["shop"="chemist"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["shop"="pharmacy"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["healthcare"="pharmacy"](around:{radius_m},{lat},{lon});')
-
-        if FacilityCategory.POLICE in cat_set:
-            clauses.append(f'node["amenity"="police"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'way["amenity"="police"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["amenity"="police_outpost"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["amenity"="police_station"](around:{radius_m},{lat},{lon});')
-            clauses.append(
-                f'node["office"="government"]["government"="police"](around:{radius_m},{lat},{lon});'
-            )
-
-        if FacilityCategory.FIRE_STATION in cat_set:
-            clauses.append(f'node["amenity"="fire_station"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'way["amenity"="fire_station"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["emergency"="fire_station"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["emergency"="fire_service"](around:{radius_m},{lat},{lon});')
-
-        if FacilityCategory.AMBULANCE in cat_set:
-            clauses.append(f'node["emergency"="ambulance_station"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'way["emergency"="ambulance_station"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["emergency"="disaster_response"](around:{radius_m},{lat},{lon});')
-
-        if FacilityCategory.SAFE_PLACE in cat_set:
-            clauses.append(f'node["emergency"="evacuation_centre"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'way["emergency"="evacuation_centre"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["emergency"="shelter"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'way["emergency"="shelter"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["amenity"="community_centre"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'way["amenity"="community_centre"](around:{radius_m},{lat},{lon});')
-            clauses.append(f'node["amenity"="townhall"](around:{radius_m},{lat},{lon});')
-
-        if not clauses:
-            clauses.append(
-                f'node["amenity"~"hospital|pharmacy|police|fire_station|community_centre"](around:{radius_m},{lat},{lon});'
-            )
+        wanted = categories or list(FacilityCategory)
+        clauses = [
+            f"nwr{tag}(around:{radius_m},{lat},{lon});"
+            for category in wanted
+            for tag in OSM_TAGS.get(category, ())
+        ] or [
+            'nwr["amenity"~"hospital|pharmacy|police|fire_station|community_centre"]'
+            f"(around:{radius_m},{lat},{lon});"
+        ]
 
         body = "\n  ".join(clauses)
         return f"""
@@ -319,9 +315,12 @@ out center tags 80;
                 try:
                     resp = await http_client.post(mirror_url, data={"data": query}, headers=headers)
                     if resp.status_code == 200:
-                        overpass_success = True
+                        # Busy servers send errors with status 200, as HTML or as a remark
                         data = resp.json()
-                        raw_elements: list[dict[str, Any]] = data.get("elements", [])
+                        raw_elements: list[dict[str, Any]] = data["elements"]
+                        if data.get("remark") and not raw_elements:
+                            raise ValueError(data["remark"])
+                        overpass_success = True
                         for elem in raw_elements:
                             fac = self.normalize_element(elem, lat, lon, now_iso)
                             if fac and is_within_strict_radius(
@@ -333,7 +332,7 @@ out center tags 80;
                                     collected_by_cat[fac.category] = [fac]
                         break
                 except Exception as exc:
-                    logger.debug(f"[OSMProvider] Mirror {mirror_url} failed: {exc}")
+                    logger.warning(f"[OSMProvider] Mirror {mirror_url} failed: {exc!r}")
 
             dur_ms = (time.perf_counter() - start_t) * 1000.0
             results_map: dict[FacilityCategory, tuple[list[FacilityModel], str]] = {}
@@ -391,7 +390,7 @@ out center tags 80;
             "limit": 15,
         }
         headers = {
-            "User-Agent": "SalvusDisasterCoordination/2.0 (contact: info@salvus.rescue)",
+            "User-Agent": "Salvus-Disaster-Response/1.0 (Emergency Situational Awareness)",
             "Accept": "application/json",
         }
         now_iso = datetime.now(UTC).isoformat()
@@ -443,6 +442,6 @@ out center tags 80;
                             continue
                 return facilities, "OK" if facilities else "EMPTY"
         except Exception as exc:
-            logger.debug(f"[OSMProvider] Nominatim query failed: {exc}")
+            logger.warning(f"[OSMProvider] Nominatim query failed: {exc!r}")
 
         return [], "UNAVAILABLE"

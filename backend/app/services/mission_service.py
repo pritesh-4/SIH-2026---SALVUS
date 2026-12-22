@@ -38,13 +38,13 @@ from app.services.assignment_service import (
 )
 from app.services.incident_service import get_incident_by_id
 from app.services.responder_service import get_responder_by_id
-from app.services.routing_service import haversine_distance_km
 from app.services.state_machine import (
     is_terminal,
     validate_assignment_transition,
     validate_responder_transition,
     validate_transition,
 )
+from app.utils.geospatial import haversine_distance_km
 
 logger = logging.getLogger("salvus.missions")
 

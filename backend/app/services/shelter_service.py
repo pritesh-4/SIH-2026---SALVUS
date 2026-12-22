@@ -12,29 +12,9 @@ from datetime import UTC, datetime
 import aiosqlite
 
 from app.models import PlaceProvenance, RecommendedShelterResponse, ShelterResponse
+from app.utils.geospatial import format_straight_line_distance, haversine_distance_km
 
 logger = logging.getLogger(__name__)
-
-
-def haversine_distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Calculate the great-circle distance between two GPS coordinates in kilometers."""
-    radius_km = 6371.0
-    dlat = math.radians(lat2 - lat1)
-    dlon = math.radians(lon2 - lon1)
-    a = (
-        math.sin(dlat / 2) ** 2
-        + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2) ** 2
-    )
-    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-    return round(radius_km * c, 2)
-
-
-def format_distance(distance_meters: float) -> str:
-    """Format straight-line geometric distance into human-readable proximity label."""
-    if distance_meters < 1000:
-        return f"Approx. {int(round(distance_meters))} m"
-    km = distance_meters / 1000.0
-    return f"Approx. {km:.1f} km"
 
 
 def _row_to_shelter(row: aiosqlite.Row) -> ShelterResponse:
@@ -277,7 +257,7 @@ async def get_recommended_shelters(
                     status=shl.status,
                     distance_km=dist_km,
                     distance_meters=dist_m,
-                    distance_formatted=format_distance(dist_m),
+                    distance_formatted=format_straight_line_distance(dist_m),
                     estimated_walk_min=walk_min,
                     suitability_score=total_suitability,
                     recommendation_reason=reason,
@@ -360,7 +340,8 @@ async def get_recommended_shelters(
                         status=None,
                         distance_km=mp_dist_km,
                         distance_meters=mp_dist_m,
-                        distance_formatted=mp.distance_formatted or format_distance(mp_dist_m),
+                        distance_formatted=mp.distance_formatted
+                        or format_straight_line_distance(mp_dist_m),
                         estimated_walk_min=mp_walk_min,
                         suitability_score=mp_suitability,
                         recommendation_reason=reason,

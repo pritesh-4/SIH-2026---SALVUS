@@ -1,26 +1,4 @@
-"""Unit and integration tests for Salvus Real-World Nearby Places Intelligence (Phase 2 & 3).
-
-Covers all Phase 2 & 3 requirements:
-1. Math & geometric distance calculations
-2. Coordinate grid cell snapping (~100m)
-3. Safe phone number normalization & null integrity
-4. Controlled PlaceCategory enum resolution & expanded OSM taxonomy
-5. Spatial-semantic deduplication (< 25m collocation merge across nodes/ways/relations)
-6. Multi-factor emergency ranking (Hospitals / emergency services prioritized)
-7. Verified Salvus shelter priority over OSM mapped shelters
-8. Tiered caching with exact distance recalculation
-9. Stale-while-revalidate cache fallback on provider failure
-10. Multi-source fallback: Overpass mirror failure -> Nominatim secondary provider
-11. Total provider outage graceful fallback (PROVIDER_UNAVAILABLE / UNAVAILABLE freshness)
-12. Truly empty area detection (status="EMPTY", freshness=FRESH, count=0)
-13. GPS movement threshold sensitivity (> 150m)
-14. REST API /api/places/nearby validation & 422 error handling
-15. REST API /api/places/nearby status propagation & category filtering
-16. On-demand turn-by-turn routing endpoint (/api/places/{place_id}/route)
-17. Cold vs cached performance benchmark
-18. Nominatim adapter bounding viewbox calculation and normalization
-19. Multiple geographic area validation (Rourkela, Sundargarh, Kolkata, Bhubaneswar)
-"""
+"""Nearby places: search, ranking, caching, fallbacks, routes and the API."""
 
 import time
 from unittest.mock import AsyncMock, patch
@@ -28,31 +6,25 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
 
-from app.adapters.nominatim import (
-    NominatimPlacesAdapter,
-    compute_viewbox,
-)
-from app.adapters.places import (
-    deduplicate_places,
-    format_distance,
-    haversine_distance_km,
-    normalize_phone_number,
-)
+from app.adapters.facilities.orchestrator import rank_facilities
+from app.adapters.facilities.osm_provider import OSMFacilityProvider
 from app.main import app
 from app.models import (
+    FacilityCategory,
+    FacilityModel,
     PlaceCategory,
     PlaceFreshness,
     PlaceModel,
     PlaceProvenance,
 )
 from app.services.places_service import (
-    build_overpass_query,
     clear_places_cache,
     get_nearby_places,
     get_place_route,
-    has_moved_significantly,
-    normalize_osm_element,
-    rank_places,
+)
+from app.utils.geospatial import (
+    haversine_distance_km,
+    normalize_phone_number,
     snap_coordinate_to_grid,
 )
 
@@ -66,7 +38,7 @@ def clean_cache():
 
 
 # ---------------------------------------------------------------------------
-# 1. Math, Formatting & Phone Normalization Tests
+# Math, Formatting & Phone Normalization Tests
 # ---------------------------------------------------------------------------
 
 
@@ -75,15 +47,6 @@ def test_haversine_distance():
     dist = haversine_distance_km(22.5726, 88.3639, 22.5780, 88.3690)
     assert 0.7 <= dist <= 1.0
     assert haversine_distance_km(22.5726, 88.3639, 22.5726, 88.3639) == 0.0
-
-
-def test_format_distance():
-    """Verify human-readable geometric distance labels."""
-    assert format_distance(450.2) == "Approx. 450 m"
-    assert format_distance(999.0) == "Approx. 999 m"
-    assert format_distance(1200.0) == "Approx. 1.2 km"
-    assert format_distance(2800.0) == "Approx. 2.8 km"
-    assert format_distance(2850.0) == "Approx. 2.9 km"
 
 
 def test_snap_coordinate_to_grid():
@@ -103,17 +66,8 @@ def test_normalize_phone_number():
     assert normalize_phone_number("  +91  98765  43210  ") == "+91 98765 43210"
 
 
-def test_has_moved_significantly():
-    """Verify GPS movement threshold evaluation (> 150m)."""
-    assert has_moved_significantly(None, None, 22.5726, 88.3639) is True
-    # ~20m move -> False
-    assert has_moved_significantly(22.5726, 88.3639, 22.5727, 88.3640, threshold_m=150.0) is False
-    # ~400m move -> True
-    assert has_moved_significantly(22.5726, 88.3639, 22.5760, 88.3640, threshold_m=150.0) is True
-
-
 # ---------------------------------------------------------------------------
-# 2. Controlled Category Enums & OSM Tag Mapping Tests
+# Controlled Category Enums & OSM Tag Mapping Tests
 # ---------------------------------------------------------------------------
 
 
@@ -130,258 +84,83 @@ def test_place_category_parsing():
     assert PlaceCategory.from_str("unknown_xyz") == PlaceCategory.OTHER_RELEVANT
 
 
-def test_build_overpass_query_comprehensive_taxonomy():
-    """Verify Overpass QL query construction covers nodes, ways, relations, and expanded tags."""
-    query = build_overpass_query(
-        22.227, 84.853, 3000, ["hospital", "pharmacy", "police", "fire_station", "shelter"]
+def test_overpass_query_covers_every_shape_and_tag():
+    """Large sites are often mapped as ways or relations, so all three shapes are searched."""
+    query = OSMFacilityProvider().build_query(
+        22.227,
+        84.853,
+        3000,
+        [FacilityCategory.PHARMACY, FacilityCategory.POLICE, FacilityCategory.SAFE_PLACE],
     )
-    assert "around:3000,22.227,84.853" in query
-    # Geometry types
-    assert "node[" in query
-    assert "way[" in query
-    assert "relation[" in query
-    # Pharmacy / Chemist tags
-    assert "shop=chemist" in query or 'shop"="chemist"' in query
-    assert "pharmacy" in query
-    # Police tags
-    assert "government=police" in query or 'government"="police"' in query
-    assert "police_outpost" in query
-    # Fire tags
-    assert "fire_station" in query
-    assert "fire_service" in query
-    # Shelter & Community tags
-    assert "community_centre" in query
-    assert "evacuation_centre" in query
-    assert "townhall" in query
+    assert query.count("nwr[") == query.count("(around:3000,22.227,84.853);") == 12
+    for tag in ("chemist", "pharmacy", "police_outpost", "evacuation_centre", "townhall"):
+        assert f'"{tag}"' in query
+    assert "hospital" not in query
 
 
-def test_normalize_osm_element_extended_taxonomy():
-    """Verify normalization of diverse real-world OSM tags into correct PlaceCategory."""
-    now_iso = "2026-08-29T10:00:00Z"
-
-    # Chemist shop -> PHARMACY
-    chemist_elem = {
-        "type": "node",
+@pytest.mark.parametrize(
+    ("element", "category"),
+    [
+        ({"type": "node", "lat": 22.228, "lon": 84.854, "shop": "chemist"}, "PHARMACY"),
+        ({"type": "way", "amenity": "police_outpost"}, "POLICE"),
+        ({"type": "relation", "amenity": "community_centre"}, "SAFE_PLACE"),
+    ],
+)
+def test_osm_elements_get_the_right_category(element, category):
+    """Nodes carry their own position, ways and relations a centre."""
+    raw = {
         "id": 101,
-        "lat": 22.228,
-        "lon": 84.854,
-        "tags": {"name": "Apollo Pharmacy", "shop": "chemist", "dispensing": "yes"},
-    }
-    p_chemist = normalize_osm_element(chemist_elem, 22.227, 84.853, now_iso)
-    assert p_chemist is not None
-    assert p_chemist.category == PlaceCategory.PHARMACY
-    assert p_chemist.name == "Apollo Pharmacy"
-    assert "Prescription Dispensing" in p_chemist.amenities
-
-    # Police Outpost -> POLICE
-    police_elem = {
-        "type": "way",
-        "id": 202,
         "center": {"lat": 22.235, "lon": 84.865},
-        "tags": {
-            "name": "Uditnagar Police Outpost",
-            "amenity": "police_outpost",
-            "office": "government",
-            "government": "police",
-        },
+        "tags": {"name": "Uditnagar", **element},
+        **element,
     }
-    p_police = normalize_osm_element(police_elem, 22.227, 84.853, now_iso)
-    assert p_police is not None
-    assert p_police.category == PlaceCategory.POLICE
-    assert p_police.name == "Uditnagar Police Outpost"
+    place = OSMFacilityProvider().normalize_element(raw, 22.227, 84.853, "2026-08-29T10:00:00Z")
+    assert place.category == FacilityCategory[category]
+    assert place.name == "Uditnagar"
+    assert place.latitude == element.get("lat", 22.235)
 
-    # Community Centre / Townhall -> SHELTER
-    shelter_elem = {
-        "type": "relation",
-        "id": 303,
-        "center": {"lat": 22.250, "lon": 84.890},
-        "tags": {"name": "Sector 2 Community Hall", "amenity": "community_centre"},
-    }
-    p_shelter = normalize_osm_element(shelter_elem, 22.227, 84.853, now_iso)
-    assert p_shelter is not None
-    assert p_shelter.category == PlaceCategory.SHELTER
-    assert p_shelter.name == "Sector 2 Community Hall"
+
+def _facility(id_, category, distance_km, verified=False):
+    return FacilityModel(
+        id=id_,
+        provider="osm",
+        provider_place_id=id_,
+        category=category,
+        name=id_,
+        latitude=22.573,
+        longitude=88.364,
+        straight_line_distance_meters=distance_km * 1000,
+        distance_km=distance_km,
+        verified=verified,
+        fetched_at="2026-08-28T16:00:00Z",
+    )
+
+
+def test_life_saving_places_rank_first():
+    """A hospital 700 m away ranks above a pharmacy or hall 100 m away."""
+    ranked = rank_facilities(
+        [
+            _facility("pharmacy", FacilityCategory.PHARMACY, 0.1),
+            _facility("hall", FacilityCategory.OTHER, 0.1),
+            _facility("hospital", FacilityCategory.HOSPITAL, 0.7),
+        ]
+    )
+    assert [f.id for f in ranked] == ["hospital", "pharmacy", "hall"]
+
+
+def test_verified_shelter_ranks_above_closer_mapped_shelter():
+    ranked = rank_facilities(
+        [
+            _facility("mapped", FacilityCategory.SAFE_PLACE, 0.2),
+            _facility("verified", FacilityCategory.SAFE_PLACE, 0.6, verified=True),
+        ],
+        safe_places_priority=True,
+    )
+    assert [f.id for f in ranked] == ["verified", "mapped"]
 
 
 # ---------------------------------------------------------------------------
-# 3. Spatial-Semantic Deduplication & Multi-Factor Ranking Tests
-# ---------------------------------------------------------------------------
-
-
-def test_spatial_semantic_deduplication():
-    """Verify collocated elements (< 25m) sharing category & normalized name are merged."""
-    place1 = PlaceModel(
-        id="osm-node-1001",
-        source="OpenStreetMap",
-        source_id="node/1001",
-        category=PlaceCategory.HOSPITAL,
-        name="Salt Lake General Hospital",
-        latitude=22.5740,
-        longitude=88.3650,
-        phone="+91 33 2359 1000",
-        address="Sector 1, Salt Lake",
-        fetched_at="2026-08-28T16:00:00Z",
-    )
-    # Way representing the building outline of the same hospital ~10m away
-    place2 = PlaceModel(
-        id="osm-way-2002",
-        source="OpenStreetMap",
-        source_id="way/2002",
-        category=PlaceCategory.HOSPITAL,
-        name="Salt Lake General Hospital (Building)",
-        latitude=22.57408,
-        longitude=88.36508,
-        website="https://slgh.gov.in",
-        fetched_at="2026-08-28T16:00:00Z",
-    )
-    # Completely separate hospital 2 km away
-    place3 = PlaceModel(
-        id="osm-node-3003",
-        source="OpenStreetMap",
-        source_id="node/3003",
-        category=PlaceCategory.HOSPITAL,
-        name="Salt Lake General Hospital - Unit 2",
-        latitude=22.5900,
-        longitude=88.3800,
-        fetched_at="2026-08-28T16:00:00Z",
-    )
-
-    deduped = deduplicate_places([place1, place2, place3])
-    assert len(deduped) == 2
-    # First item should merge richer phone from node and website from way
-    merged = next(p for p in deduped if "1001" in p.id or "2002" in p.id)
-    assert merged.phone == "+91 33 2359 1000"
-    assert merged.website == "https://slgh.gov.in"
-
-
-def test_multi_factor_emergency_ranking():
-    """Verify that life-safety facilities rank ahead of generic facilities."""
-    pharmacy = PlaceModel(
-        id="osm-node-1",
-        source="OpenStreetMap",
-        category=PlaceCategory.PHARMACY,
-        name="Local Pharmacy",
-        latitude=22.5730,
-        longitude=88.3640,
-        distance_km=0.1,  # very close
-        fetched_at="2026-08-28T16:00:00Z",
-    )
-    hospital = PlaceModel(
-        id="osm-node-2",
-        source="OpenStreetMap",
-        category=PlaceCategory.HOSPITAL,
-        name="District Hospital",
-        latitude=22.5780,
-        longitude=88.3690,
-        distance_km=0.7,
-        fetched_at="2026-08-28T16:00:00Z",
-    )
-    other = PlaceModel(
-        id="osm-node-3",
-        source="OpenStreetMap",
-        category=PlaceCategory.OTHER_RELEVANT,
-        name="Public Hall",
-        latitude=22.5731,
-        longitude=88.3641,
-        distance_km=0.1,
-        fetched_at="2026-08-28T16:00:00Z",
-    )
-
-    ranked = rank_places([pharmacy, other, hospital])
-    # Hospital should rank top due to emergency weight (100)
-    assert ranked[0].category == PlaceCategory.HOSPITAL
-    assert ranked[1].category == PlaceCategory.PHARMACY
-    assert ranked[2].category == PlaceCategory.OTHER_RELEVANT
-
-
-def test_verified_vs_mapped_shelter_priority():
-    """Verify Salvus verified shelters rank ahead of unverified mapped shelters."""
-    mapped_shelter = PlaceModel(
-        id="osm-node-10",
-        source="OpenStreetMap",
-        provenance=PlaceProvenance.OSM_MAPPED,
-        category=PlaceCategory.SHELTER,
-        name="Community Relief Shed",
-        latitude=22.5730,
-        longitude=88.3640,
-        distance_km=0.2,
-        fetched_at="2026-08-28T16:00:00Z",
-    )
-    verified_shelter = PlaceModel(
-        id="salvus-shelter-101",
-        source="Salvus Civil Defense",
-        provenance=PlaceProvenance.SALVUS_VERIFIED,
-        category=PlaceCategory.SHELTER,
-        name="Salt Lake Central Evacuation Shelter",
-        latitude=22.5760,
-        longitude=88.3670,
-        distance_km=0.6,
-        fetched_at="2026-08-28T16:00:00Z",
-    )
-
-    ranked = rank_places([mapped_shelter, verified_shelter], safe_places_priority=True)
-    assert ranked[0].id == "salvus-shelter-101"
-    assert ranked[0].provenance == PlaceProvenance.SALVUS_VERIFIED
-
-
-# ---------------------------------------------------------------------------
-# 4. Nominatim Adapter & Viewbox Bounding Tests
-# ---------------------------------------------------------------------------
-
-
-def test_compute_viewbox_bounding():
-    """Verify Nominatim bounding viewbox calculation from center coordinates and radius."""
-    viewbox = compute_viewbox(22.227, 84.853, 5000)
-    parts = [float(p) for p in viewbox.split(",")]
-    assert len(parts) == 4
-    min_lon, max_lat, max_lon, min_lat = parts
-    assert min_lon < 84.853 < max_lon
-    assert min_lat < 22.227 < max_lat
-
-
-def test_nominatim_adapter_normalization():
-    """Verify NominatimPlacesAdapter normalizes structured search results without fabrication."""
-    adapter = NominatimPlacesAdapter()
-    raw_item = {
-        "place_id": 987654,
-        "osm_type": "way",
-        "osm_id": 54321,
-        "lat": "22.2350",
-        "lon": "84.8650",
-        "name": "Rourkela Sector 19 Police Station",
-        "display_name": (
-            "Rourkela Sector 19 Police Station, Uditnagar, "
-            "Rourkela, Sundargarh, Odisha, 769012, India"
-        ),
-        "type": "police",
-        "category": "amenity",
-        "address": {
-            "amenity": "Rourkela Sector 19 Police Station",
-            "road": "Ring Road",
-            "suburb": "Uditnagar",
-            "city": "Rourkela",
-            "state": "Odisha",
-            "postcode": "769012",
-        },
-        "extratags": {
-            "phone": "+91 661 2501234",
-        },
-    }
-
-    place = adapter.normalize_item(
-        raw_item, 22.227, 84.853, PlaceCategory.POLICE, "2026-08-29T10:00:00Z"
-    )
-    assert place is not None
-    assert place.category == PlaceCategory.POLICE
-    assert place.name == "Rourkela Sector 19 Police Station"
-    assert place.phone == "+91 661 2501234"
-    assert "Uditnagar" in place.address
-    assert place.source == "OpenStreetMap (Nominatim)"
-    assert place.provenance == PlaceProvenance.OSM_MAPPED
-
-
-# ---------------------------------------------------------------------------
-# 5. Multi-Source Fallback, Caching & Error State Tests
+# Multi-Source Fallback, Caching & Error State Tests
 # ---------------------------------------------------------------------------
 
 
@@ -477,6 +256,25 @@ async def test_empty_area_detection_with_healthy_provider():
         assert len(places) == 0
 
 
+@pytest.mark.parametrize(
+    "reply",
+    [
+        Response(200, text="<html>Error: dispatcher is busy</html>"),
+        Response(200, json={"elements": [], "remark": "runtime error: Query timed out"}),
+    ],
+)
+async def test_busy_map_server_is_never_reported_as_nothing_nearby(reply):
+    """Busy Overpass servers send errors with status 200. "No hospitals" would be a lie."""
+    with (
+        patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=reply),
+        patch("httpx.AsyncClient.get", side_effect=Exception("Nominatim down")),
+    ):
+        places, _, freshness, status = await get_nearby_places(
+            22.5726, 88.3639, 2000, include_verified=False
+        )
+    assert (places, freshness, status) == ([], PlaceFreshness.UNAVAILABLE, "PROVIDER_UNAVAILABLE")
+
+
 @pytest.mark.asyncio
 async def test_total_provider_outage_returns_unavailable():
     """Verify PROVIDER_UNAVAILABLE state when external providers fail & no cache exists."""
@@ -531,7 +329,7 @@ async def test_stale_cache_fallback_on_provider_failure():
 
 
 # ---------------------------------------------------------------------------
-# 6. On-Demand Turn-by-Turn Route Tests
+# On-Demand Turn-by-Turn Route Tests
 # ---------------------------------------------------------------------------
 
 
@@ -617,7 +415,7 @@ async def test_on_demand_place_route_fallback_when_osrm_unreachable():
 
 
 # ---------------------------------------------------------------------------
-# 7. REST API Endpoint Integration Tests
+# REST API Endpoint Integration Tests
 # ---------------------------------------------------------------------------
 
 
@@ -707,7 +505,7 @@ async def test_api_place_route_endpoint_verified_shelter():
 
 
 # ---------------------------------------------------------------------------
-# 8. Performance Benchmarks
+# Performance Benchmarks
 # ---------------------------------------------------------------------------
 
 
@@ -752,7 +550,7 @@ async def test_performance_cold_vs_cached_query():
 
 
 # ---------------------------------------------------------------------------
-# 9. Reverse Geocoding Tests
+# Reverse Geocoding Tests
 # ---------------------------------------------------------------------------
 
 

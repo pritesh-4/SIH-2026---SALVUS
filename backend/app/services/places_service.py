@@ -24,11 +24,6 @@ import aiosqlite
 import httpx
 
 from app.adapters.facilities.orchestrator import FacilityOrchestrator
-from app.adapters.nominatim import NominatimPlacesAdapter
-from app.adapters.places import (
-    NearbyPlacesProvider,
-    OverpassPlacesAdapter,
-)
 from app.models import (
     FacilityCategory,
     FacilityFreshness,
@@ -41,164 +36,16 @@ from app.models import (
     PlaceRouteResponse,
     RouteProfile,
 )
-from app.utils.geospatial import (
-    format_straight_line_distance as format_straight_line_distance,
-)
-from app.utils.geospatial import (
-    haversine_distance_km as haversine_distance_km,
-)
-from app.utils.geospatial import (
-    haversine_distance_meters as haversine_distance_meters,
-)
-from app.utils.geospatial import (
-    snap_coordinate_to_grid as snap_coordinate_to_grid,
-)
 
 logger = logging.getLogger("salvus.facilities.service")
 
 
-def format_distance(distance_meters: float) -> str:
-    """Format distance in meters to clean straight-line distance string."""
-    return format_straight_line_distance(distance_meters)
-
-
 # ---------------------------------------------------------------------------
-# Configuration & Cache TTLs
+# Configuration
 # ---------------------------------------------------------------------------
 
-FRESH_CACHE_TTL_SECONDS = 300.0  # 5 minutes fresh TTL
-STALE_CACHE_TTL_SECONDS = 1800.0  # 30 minutes stale fallback window
-MAX_QUERY_RADIUS_METERS = 10000  # 10 km max
-MIN_QUERY_RADIUS_METERS = 100  # 100 m min
 DEFAULT_QUERY_RADIUS_METERS = 10000  # 10 km default
-MOVEMENT_THRESHOLD_METERS = 150.0  # 150m meaningful movement
-
-# Emergency Life-Safety Weights
-CATEGORY_EMERGENCY_WEIGHTS: dict[PlaceCategory, float] = {
-    PlaceCategory.HOSPITAL: 100.0,
-    PlaceCategory.EMERGENCY_SERVICE: 95.0,
-    PlaceCategory.FIRE_STATION: 90.0,
-    PlaceCategory.POLICE: 85.0,
-    PlaceCategory.CLINIC: 80.0,
-    PlaceCategory.PHARMACY: 75.0,
-    PlaceCategory.SHELTER: 70.0,
-    PlaceCategory.OTHER_RELEVANT: 50.0,
-}
-
-# Global Orchestrator & Legacy Provider Instances for testing overrides
 _facility_orchestrator = FacilityOrchestrator()
-_default_provider: NearbyPlacesProvider = OverpassPlacesAdapter()
-_secondary_provider: NearbyPlacesProvider = NominatimPlacesAdapter()
-
-
-def get_orchestrator() -> FacilityOrchestrator:
-    """Get the active facility orchestrator singleton."""
-    return _facility_orchestrator
-
-
-def get_provider() -> NearbyPlacesProvider:
-    """Get the active primary nearby places provider adapter (backward compatibility)."""
-    return _default_provider
-
-
-def set_provider(provider: NearbyPlacesProvider) -> None:
-    """Override the active primary provider adapter (useful for testing)."""
-    global _default_provider
-    _default_provider = provider
-
-
-def get_secondary_provider() -> NearbyPlacesProvider:
-    """Get the active secondary provider adapter (backward compatibility)."""
-    return _secondary_provider
-
-
-def set_secondary_provider(provider: NearbyPlacesProvider) -> None:
-    """Override the active secondary provider adapter (useful for testing)."""
-    global _secondary_provider
-    _secondary_provider = provider
-
-
-def has_moved_significantly(
-    prev_lat: float | None,
-    prev_lon: float | None,
-    curr_lat: float,
-    curr_lon: float,
-    threshold_m: float = MOVEMENT_THRESHOLD_METERS,
-) -> bool:
-    """Determine if a user has moved past a meaningful distance threshold."""
-    if prev_lat is None or prev_lon is None:
-        return True
-    dist_km = haversine_distance_km(prev_lat, prev_lon, curr_lat, curr_lon)
-    return (dist_km * 1000.0) >= threshold_m
-
-
-def calculate_ranking_score(
-    place: PlaceModel,
-    safe_places_priority: bool = False,
-) -> float:
-    """Calculate multi-factor emergency suitability score (higher = ranks first)."""
-    base_weight = CATEGORY_EMERGENCY_WEIGHTS.get(place.category, 50.0)
-
-    # Provenance bonus: Salvus verified facilities receive highest trust tier
-    provenance_bonus = 0.0
-    if place.provenance == PlaceProvenance.SALVUS_VERIFIED:
-        provenance_bonus = 40.0
-        if safe_places_priority:
-            provenance_bonus += 60.0
-
-    if safe_places_priority and place.category == PlaceCategory.SHELTER:
-        base_weight += 40.0
-
-    # Proximity score: closer places score higher (-8 points per km)
-    dist = place.distance_km if place.distance_km is not None else 5.0
-    dist_penalty = dist * 8.0
-
-    return base_weight + provenance_bonus - dist_penalty
-
-
-def rank_places(
-    places: list[PlaceModel],
-    safe_places_priority: bool = False,
-) -> list[PlaceModel]:
-    """Rank places by emergency category priority, verified provenance, and proximity."""
-    return sorted(
-        places,
-        key=lambda p: (
-            -calculate_ranking_score(p, safe_places_priority=safe_places_priority),
-            p.distance_km if p.distance_km is not None else 9999.0,
-        ),
-    )
-
-
-def build_overpass_query(
-    lat: float,
-    lon: float,
-    radius: int,
-    categories: list[str | PlaceCategory] | None = None,
-) -> str:
-    """Compatibility wrapper: generate Overpass QL query via default adapter."""
-    parsed_cats = None
-    if categories:
-        parsed_cats = [
-            c if isinstance(c, PlaceCategory) else PlaceCategory.from_str(c) for c in categories
-        ]
-    if isinstance(_default_provider, OverpassPlacesAdapter):
-        return _default_provider.build_query(lat, lon, radius, parsed_cats)
-    adapter = OverpassPlacesAdapter()
-    return adapter.build_query(lat, lon, radius, parsed_cats)
-
-
-def normalize_osm_element(
-    elem: dict[str, Any],
-    origin_lat: float,
-    origin_lon: float,
-    now_iso: str,
-) -> PlaceModel | None:
-    """Compatibility wrapper: normalize raw OSM element via default adapter."""
-    if isinstance(_default_provider, OverpassPlacesAdapter):
-        return _default_provider.normalize_element(elem, origin_lat, origin_lon, now_iso)
-    adapter = OverpassPlacesAdapter()
-    return adapter.normalize_element(elem, origin_lat, origin_lon, now_iso)
 
 
 def facility_to_place_model(fac: FacilityModel) -> PlaceModel:
@@ -280,31 +127,6 @@ async def get_nearby_places(
             (places_list, is_cached, freshness, status_code)
             status_code is one of: "OK", "EMPTY", "PARTIAL", "PROVIDER_UNAVAILABLE"
     """
-    # 1. Check if mock provider override is set in test environment
-    active_provider = get_provider()
-    if not isinstance(active_provider, OverpassPlacesAdapter):
-        parsed_cats = (
-            [
-                c if isinstance(c, PlaceCategory) else PlaceCategory.from_str(str(c))
-                for c in categories
-            ]
-            if categories
-            else None
-        )
-
-        try:
-            places = await active_provider.fetch_nearby(
-                lat=lat, lon=lon, radius_m=radius, categories=parsed_cats, client=client
-            )
-            status = "OK" if places else "EMPTY"
-            return places, False, PlaceFreshness.FRESH, status
-        except Exception:
-            logger.exception("Nearby places provider failed")
-            return [], False, PlaceFreshness.UNAVAILABLE, "PROVIDER_UNAVAILABLE"
-
-    # 2. Use Master Facility Orchestrator
-    orchestrator = get_orchestrator()
-
     # Convert category strings / PlaceCategory to FacilityCategory
     target_cats: list[FacilityCategory] = []
     if categories:
@@ -320,7 +142,7 @@ async def get_nearby_places(
         fac_freshness,
         response_state,
         cat_statuses,
-    ) = await orchestrator.get_nearby_facilities(
+    ) = await _facility_orchestrator.get_nearby_facilities(
         lat=lat,
         lon=lon,
         radius_m=radius,

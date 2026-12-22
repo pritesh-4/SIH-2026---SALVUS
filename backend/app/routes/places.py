@@ -30,6 +30,7 @@ from app.models import (
     PlacesResponse,
 )
 from app.services import places_service
+from app.utils.geospatial import format_straight_line_distance, haversine_distance_km
 
 logger = logging.getLogger("salvus.places")
 
@@ -155,9 +156,7 @@ async def get_place_route_endpoint(
         if not sh:
             raise api_error(404, "SHELTER_NOT_FOUND", f"Verified shelter '{place_id}' not found.")
 
-        dist_km = places_service.haversine_distance_km(
-            origin_lat, origin_lon, sh.latitude, sh.longitude
-        )
+        dist_km = haversine_distance_km(origin_lat, origin_lon, sh.latitude, sh.longitude)
         dist_m = round(dist_km * 1000.0, 1)
         now_iso = datetime.now(UTC).isoformat()
 
@@ -173,7 +172,7 @@ async def get_place_route_endpoint(
             address=sh.address,
             distance_km=dist_km,
             distance_meters=dist_m,
-            distance_formatted=places_service.format_distance(dist_m),
+            distance_formatted=format_straight_line_distance(dist_m),
             fetched_at=now_iso,
             amenities=sh.amenities or [],
             opening_hours="24/7 Emergency Operation",
