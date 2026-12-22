@@ -7,6 +7,7 @@ explainable candidate allocation, and synchronized lifecycle assignments.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -21,6 +22,8 @@ from app.services.allocation_engine import rank_and_explain_candidates
 from app.services.incident_service import get_incident_by_id
 from app.services.routing_service import get_route, haversine_distance_km
 from app.services.state_machine import validate_responder_transition
+
+logger = logging.getLogger("salvus.responders")
 
 
 def _row_to_responder(row: aiosqlite.Row) -> ResponderResponse:
@@ -801,6 +804,8 @@ async def get_candidate_responders_for_incident(
                 cand.route_geometry = route_res.coordinates
                 cand.route_status = route_res.status.value
             except Exception as e:
-                print(f"[ResponderService] Route enrichment skipped for {cand.unit_name}: {e}")
+                logger.warning(
+                    f"[ResponderService] Route enrichment skipped for {cand.unit_name}: {e}"
+                )
 
     return candidates

@@ -9,9 +9,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 import aiosqlite
-from fastapi import HTTPException, status
 
 from app.auth.jwt_handler import AuthenticatedUser
+from app.errors import api_error
 from app.models.profile import (
     CitizenProfileResponse,
     CitizenProfileUpdate,
@@ -313,15 +313,8 @@ async def create_emergency_contact(
     count_row = await cursor.fetchone()
     current_count = count_row[0] if count_row else 0
     if current_count >= 5:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "CONTACT_LIMIT_REACHED",
-                    "message": "Maximum of 5 designated emergency contacts reached.",
-                },
-            },
+        raise api_error(
+            400, "CONTACT_LIMIT_REACHED", "Maximum of 5 designated emergency contacts reached."
         )
 
     contact_id = f"ec-{uuid.uuid4().hex[:8]}"
@@ -379,16 +372,7 @@ async def update_emergency_contact(
     )
     existing = await cursor.fetchone()
     if not existing:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "CONTACT_NOT_FOUND",
-                    "message": "Emergency contact not found or unauthorized.",
-                },
-            },
-        )
+        raise api_error(404, "CONTACT_NOT_FOUND", "Emergency contact not found or unauthorized.")
 
     now = datetime.now(UTC).isoformat()
     updates: list[str] = []
@@ -454,16 +438,7 @@ async def delete_emergency_contact(
     )
     existing = await cursor.fetchone()
     if not existing:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "CONTACT_NOT_FOUND",
-                    "message": "Emergency contact not found or unauthorized.",
-                },
-            },
-        )
+        raise api_error(404, "CONTACT_NOT_FOUND", "Emergency contact not found or unauthorized.")
 
     was_primary = bool(existing["is_primary"])
     await db.execute(

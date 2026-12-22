@@ -474,6 +474,7 @@ async def test_fault_isolation_single_provider_failure_does_not_break_system():
 
 
 @pytest.mark.asyncio
+@pytest.mark.live
 async def test_area_safety_evaluation_all_sources_active():
     """Verify Area Safety Level evaluation integrates all adapters correctly."""
     safety = await evaluate_area_safety(lat=22.5726, lon=88.3639)

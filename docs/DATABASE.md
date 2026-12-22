@@ -315,6 +315,6 @@ All mission-critical operations execute inside atomic SQLite transactions (`asyn
 
 - **Render Free Tier (Ephemeral Storage):**
   - Web services on Render's Free tier run on ephemeral containers. Local database files stored at `data/salvus.db` reset upon container restart, deployment, or spin-down.
-  - The `AUTO_SEED=true` environment variable detects an empty database on startup and automatically seeds the complete Kolkata disaster response grid (NDRF Unit 4, Salt Lake Stadium Shelter, active flood beacons, citizen profiles, and emergency contacts).
+  - The `DEMO_MODE=true` environment variable detects an empty database on startup and automatically seeds the complete Kolkata disaster response grid (NDRF Unit 4, Salt Lake Stadium Shelter, active flood beacons, citizen profiles, and emergency contacts).
 - **Render Starter Tier (Persistent Disk):**
   - For permanent production persistence, mount a Render Persistent Disk at `/var/data` (1 GB) and configure `DATABASE_PATH=/var/data/salvus.db`. All records permanently persist across redeploys.

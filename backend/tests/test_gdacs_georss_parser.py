@@ -229,6 +229,7 @@ async def test_6_caching_and_ttl():
 
 
 @pytest.mark.asyncio
+@pytest.mark.live
 async def test_7_live_gdacs_rss_endpoint():
     """Verify the real live public GDACS RSS feed returns HTTP 200 and > 0 alerts."""
     adapter = GDACSAdapter()

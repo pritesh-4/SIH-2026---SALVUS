@@ -9,6 +9,7 @@ Provides clean routing abstraction with:
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import time
@@ -18,6 +19,8 @@ from typing import Any
 import httpx
 
 from app.models import RouteProfile, RouteResponse, RouteStatus
+
+logger = logging.getLogger("salvus.routing")
 
 # ---------------------------------------------------------------------------
 # Configuration & Constants
@@ -211,7 +214,7 @@ async def evaluate_route_hazards(
 
         return is_safe, hazard_warning, intersections
     except Exception as e:
-        print(f"[RoutingService] Route hazard evaluation skipped: {e}")
+        logger.warning(f"[RoutingService] Route hazard evaluation skipped: {e}")
         return True, None, []
 
 
@@ -327,7 +330,9 @@ async def get_route(
 
     except Exception as exc:
         # Fallback seamlessly on any network error or timeout
-        print(f"[RoutingService] OSRM query failed ({exc}). Using resilient fallback corridor.")
+        logger.warning(
+            f"[RoutingService] OSRM query failed ({exc}). Using resilient fallback corridor."
+        )
 
     route_resp = _generate_fallback_corridor(
         origin_lat, origin_lon, dest_lat, dest_lon, profile=profile_str

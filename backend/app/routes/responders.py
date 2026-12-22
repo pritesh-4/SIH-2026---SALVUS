@@ -13,15 +13,17 @@ Endpoints:
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 
+from app.auth.access import require_unit_access
 from app.auth.dependencies import (
     get_current_user,
-    get_optional_user,
     require_authority,
+    require_responder,
 )
 from app.auth.jwt_handler import AuthenticatedUser
 from app.db import get_database
+from app.errors import api_error, responder_not_found
 from app.models import (
     CandidateEvaluationRequest,
     CandidateFilterRequest,
@@ -56,12 +58,12 @@ router = APIRouter(prefix="/api/responders", tags=["responders"])
 
 
 @router.get("", response_model=ResponderListResponse)
-async def get_responders(
-    user: AuthenticatedUser | None = Depends(get_optional_user),
-):
-    """List all disaster response units."""
+async def get_responders(user: AuthenticatedUser = Depends(require_responder)):
+    """List response units: the whole fleet for authorities, their own unit for responders."""
     db = await get_database()
     responders = await responder_service.get_all_responders(db)
+    if not user.is_authority:
+        responders = [r for r in responders if r.id == user.scoped_responder_id]
     return ResponderListResponse(data=responders, count=len(responders))
 
 
@@ -79,16 +81,7 @@ async def get_candidate_pool(
         db, incident_id, required_capability=required_capability
     )
     if not result:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INCIDENT_NOT_FOUND",
-                    "message": f"No incident found with ID '{incident_id}'.",
-                },
-            },
-        )
+        raise api_error(404, "INCIDENT_NOT_FOUND", f"No incident found with ID '{incident_id}'.")
     return CandidateGenerationResponse(data=result)
 
 
@@ -254,22 +247,14 @@ async def evaluate_candidates(
 @router.get("/{responder_id}", response_model=ResponderSingleResponse)
 async def get_responder(
     responder_id: str,
-    user: AuthenticatedUser | None = Depends(get_optional_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     """Get single responder details."""
+    require_unit_access(user, responder_id)
     db = await get_database()
     resp = await responder_service.get_responder_by_id(db, responder_id)
     if not resp:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "RESPONDER_NOT_FOUND",
-                    "message": f"No responder found with ID '{responder_id}'.",
-                },
-            },
-        )
+        raise responder_not_found(responder_id)
     return ResponderSingleResponse(data=resp)
 
 
@@ -280,29 +265,7 @@ async def update_responder_status(
     user: AuthenticatedUser = Depends(get_current_user),
 ):
     """Update responder operational status or assign to incident with verified RBAC."""
-    if user.is_citizen:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "FORBIDDEN",
-                    "message": "Citizens cannot mutate responder operational status.",
-                },
-            },
-        )
-
-    if user.is_responder and user.scoped_responder_id and user.scoped_responder_id != responder_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "FORBIDDEN",
-                    "message": "Responders can only mutate their own unit status.",
-                },
-            },
-        )
+    require_unit_access(user, responder_id)
 
     db = await get_database()
     resp = await responder_service.update_responder_status(
@@ -312,16 +275,7 @@ async def update_responder_status(
         assigned_incident_id=payload.assigned_incident_id,
     )
     if not resp:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "RESPONDER_NOT_FOUND",
-                    "message": f"No responder found with ID '{responder_id}'.",
-                },
-            },
-        )
+        raise responder_not_found(responder_id)
 
     # Broadcast real-time responder update
     try:
@@ -350,30 +304,14 @@ async def assign_responder(
             actor=user.name,
         )
     except ValueError as e:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INVALID_ASSIGNMENT",
-                    "message": str(e),
-                },
-            },
-        ) from e
+        raise api_error(400, "INVALID_ASSIGNMENT", str(e)) from e
 
     if not result:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "ASSIGNMENT_FAILED",
-                    "message": (
-                        f"Failed to assign responder '{responder_id}' to "
-                        f"incident '{payload.incident_id}'. Verify IDs exist."
-                    ),
-                },
-            },
+        raise api_error(
+            404,
+            "ASSIGNMENT_FAILED",
+            f"Failed to assign responder '{responder_id}' to "
+            f"incident '{payload.incident_id}'. Verify IDs exist.",
         )
 
     updated_responder, updated_incident = result
@@ -409,30 +347,14 @@ async def reassign_responder(
             actor=user.name,
         )
     except ValueError as e:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INVALID_REASSIGNMENT",
-                    "message": str(e),
-                },
-            },
-        ) from e
+        raise api_error(400, "INVALID_REASSIGNMENT", str(e)) from e
 
     if not result:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "REASSIGNMENT_FAILED",
-                    "message": (
-                        f"Failed to reassign responder '{responder_id}' to "
-                        f"incident '{payload.incident_id}'. Verify IDs exist."
-                    ),
-                },
-            },
+        raise api_error(
+            404,
+            "REASSIGNMENT_FAILED",
+            f"Failed to reassign responder '{responder_id}' to "
+            f"incident '{payload.incident_id}'. Verify IDs exist.",
         )
 
     updated_new_responder, updated_incident, previous_responder = result
@@ -464,29 +386,7 @@ async def advance_lifecycle(
     user: AuthenticatedUser = Depends(get_current_user),
 ):
     """Advance responder through unified emergency journey (ASSIGNED -> EN_ROUTE -> RESOLVED)."""
-    if user.is_citizen:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "FORBIDDEN",
-                    "message": "Citizens cannot advance responder operational lifecycle.",
-                },
-            },
-        )
-
-    if user.is_responder and user.scoped_responder_id and user.scoped_responder_id != responder_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "FORBIDDEN",
-                    "message": "Responders can only advance their own mission lifecycle.",
-                },
-            },
-        )
+    require_unit_access(user, responder_id)
 
     db = await get_database()
     try:
@@ -498,28 +398,10 @@ async def advance_lifecycle(
             notes=payload.notes,
         )
     except ValueError as e:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INVALID_TRANSITION",
-                    "message": str(e),
-                },
-            },
-        ) from e
+        raise api_error(400, "INVALID_TRANSITION", str(e)) from e
 
     if not result:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "RESPONDER_NOT_FOUND",
-                    "message": f"No responder found with ID '{responder_id}'.",
-                },
-            },
-        )
+        raise responder_not_found(responder_id)
 
     updated_responder, updated_incident = result
 
@@ -556,47 +438,14 @@ async def update_responder_location(
     user: AuthenticatedUser = Depends(get_current_user),
 ):
     """Update GPS coordinates for an active responder craft (Responder/Authority/System)."""
-    if user.is_citizen:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "FORBIDDEN",
-                    "message": (
-                        "Unauthorized GPS telemetry source. Citizens cannot send fleet telemetry."
-                    ),
-                },
-            },
-        )
-
-    if user.is_responder and user.scoped_responder_id and user.scoped_responder_id != responder_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "FORBIDDEN",
-                    "message": "Responders can only publish telemetry for their own unit.",
-                },
-            },
-        )
+    require_unit_access(user, responder_id)
 
     db = await get_database()
     resp = await responder_service.update_responder_location(
         db, responder_id, payload.latitude, payload.longitude
     )
     if not resp:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "RESPONDER_NOT_FOUND",
-                    "message": f"No responder found with ID '{responder_id}'.",
-                },
-            },
-        )
+        raise responder_not_found(responder_id)
 
     # Broadcast position update to map listeners
     try:

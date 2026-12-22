@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
+from app.auth.access import can_view_incident, require_incident_access
 from app.auth.dependencies import (
     get_current_user,
     get_optional_user,
     require_authority,
+    require_demo_mode,
 )
 from app.auth.jwt_handler import (
     AuthenticatedUser,
@@ -27,12 +29,12 @@ from app.auth.jwt_handler import (
     create_access_token,
 )
 from app.db import get_database
+from app.errors import api_error, incident_not_found
 from app.models import (
     CandidateGenerationResponse,
     IncidentActiveLookupResponse,
     IncidentCreate,
     IncidentListResponse,
-    IncidentResponse,
     IncidentSingleResponse,
     IncidentStatus,
     IncidentStatusUpdate,
@@ -44,18 +46,6 @@ from app.services.async_triage_task import run_async_ai_triage
 from app.services.sms_service import dispatch_sos_emergency_contacts_task
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
-
-
-def _sanitize_incident_pii(incident: IncidentResponse) -> IncidentResponse:
-    """Sanitize private citizen medical/contact details for public/cross-citizen views."""
-    sanitized = incident.model_copy(deep=True)
-    sanitized.reporter_phone = None
-    if sanitized.reporter_name and sanitized.reporter_name != "Anonymous":
-        # Redact last names for privacy: e.g. "Rahul S."
-        parts = sanitized.reporter_name.split()
-        if len(parts) > 1:
-            sanitized.reporter_name = f"{parts[0]} {parts[1][0]}."
-    return sanitized
 
 
 @router.post("", status_code=201, response_model=IncidentSingleResponse)
@@ -74,27 +64,27 @@ async def create_incident(
         or payload.idempotency_key
     )
 
-    # Derive authenticated citizen identity or mint new citizen ID
-    reporter_id = user.user_id if user else f"cit-{uuid.uuid4().hex[:8]}"
-    reporter_name = (
-        payload.reporter_name
-        if payload.reporter_name != "Anonymous"
-        else (user.name if user else "Citizen User")
-    )
+    # Keys are private to the account that sent them. For an anonymous caller the key itself is
+    # the proof that a retry comes from the same phone.
+    if idempotency_key:
+        idempotency_key = f"{user.user_id if user else 'anonymous'}:{idempotency_key}"
 
+    reporter_id = user.user_id if user else f"cit-{uuid.uuid4().hex}"
     incident = await incident_service.create_incident(
         db, payload, reporter_id=reporter_id, idempotency_key=idempotency_key
     )
 
     # Issue scoped citizen token for this incident if caller is not already authority/system
-    if not user or user.role == UserRole.CITIZEN:
-        token = create_access_token(
-            user_id=reporter_id,
+    if not user or user.is_citizen:
+        incident.access_token = create_access_token(
+            user_id=incident.reporter_id,
             role=UserRole.CITIZEN,
-            name=reporter_name,
+            name=user.name if user else incident.reporter_name,
+            email=user.email if user else None,
             scoped_incident_id=incident.id,
+            session_id=user.session_id if user else None,
+            credential_version=user.credential_version if user else 0,
         )
-        incident.access_token = token
 
     # Emit immediate realtime incident.created event (critical-path non-blocking)
     try:
@@ -184,35 +174,13 @@ async def create_incident(
 
 
 @router.get("", response_model=IncidentListResponse)
-async def list_incidents(
-    user: AuthenticatedUser | None = Depends(get_optional_user),
-):
-    """List all incidents, enforcing citizen data isolation & PII protection."""
+async def list_incidents(user: AuthenticatedUser = Depends(get_current_user)):
+    """List incidents: all for authorities, own reports for citizens, own missions for units."""
     db = await get_database()
     incidents = await incident_service.get_all_incidents(db)
-
-    # If caller is AUTHORITY or SYSTEM: return full unredacted operational fleet view
-    if user and user.is_authority:
-        return IncidentListResponse(data=incidents, count=len(incidents))
-
-    # If caller is CITIZEN:
-    if user and user.is_citizen:
-        # If citizen has a scoped incident, prioritize returning their own unredacted incident
-        # and sanitize any other public incidents
-        results: list[IncidentResponse] = []
-        for inc in incidents:
-            is_own = inc.id == user.scoped_incident_id or (
-                inc.reporter_id and inc.reporter_id == user.user_id
-            )
-            if is_own:
-                results.append(inc)
-            else:
-                results.append(_sanitize_incident_pii(inc))
-        return IncidentListResponse(data=results, count=len(results))
-
-    # Unauthenticated / public overview: sanitize PII across all incidents
-    sanitized_incidents = [_sanitize_incident_pii(inc) for inc in incidents]
-    return IncidentListResponse(data=sanitized_incidents, count=len(sanitized_incidents))
+    if not user.is_authority:
+        incidents = [i for i in incidents if await can_view_incident(db, user, i)]
+    return IncidentListResponse(data=incidents, count=len(incidents))
 
 
 @router.get("/active", response_model=IncidentActiveLookupResponse)
@@ -254,68 +222,19 @@ async def get_incident_candidate_pool(
         db, incident_id, required_capability=required_capability
     )
     if not result:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INCIDENT_NOT_FOUND",
-                    "message": f"No incident found with ID '{incident_id}'.",
-                },
-            },
-        )
+        raise incident_not_found(incident_id)
     return CandidateGenerationResponse(data=result)
 
 
 @router.get("/{incident_id}", response_model=IncidentSingleResponse)
-async def get_incident(
-    incident_id: str,
-    user: AuthenticatedUser | None = Depends(get_optional_user),
-):
+async def get_incident(incident_id: str, user: AuthenticatedUser = Depends(get_current_user)):
     """Get a single incident with full audit events, verifying ownership and access bounds."""
     db = await get_database()
     incident = await incident_service.get_incident_by_id(db, incident_id)
     if not incident:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INCIDENT_NOT_FOUND",
-                    "message": f"No incident found with ID '{incident_id}'.",
-                },
-            },
-        )
-
-    # Authority / System has full unredacted access
-    if user and user.is_authority:
-        return IncidentSingleResponse(data=incident)
-
-    # Check citizen ownership
-    is_owner = False
-    if user and user.is_citizen:
-        is_owner = incident.id == user.scoped_incident_id or (
-            incident.reporter_id is not None and incident.reporter_id == user.user_id
-        )
-        if not is_owner:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "success": False,
-                    "error": {
-                        "code": "FORBIDDEN",
-                        "message": (
-                            "Access denied. Citizens cannot access other citizens' "
-                            "private incident records."
-                        ),
-                    },
-                },
-            )
-
-        return IncidentSingleResponse(data=incident)
-
-    # If unauthenticated, sanitize PII
-    return IncidentSingleResponse(data=_sanitize_incident_pii(incident))
+        raise incident_not_found(incident_id)
+    await require_incident_access(db, user, incident)
+    return IncidentSingleResponse(data=incident)
 
 
 @router.patch("/{incident_id}/status", response_model=IncidentSingleResponse)
@@ -327,101 +246,32 @@ async def update_incident_status(
     """Transition an incident to a new lifecycle status with verified cryptographic RBAC."""
     target_status = payload.status.value
 
-    # Determine actor from verified token — NEVER trust client-provided actor string!
-    verified_actor = user.name
-
-    # 1. Citizen RBAC rules: Citizens can ONLY cancel their own active incident
-    if user.is_citizen:
-        if payload.status != IncidentStatus.CANCELLED:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "success": False,
-                    "error": {
-                        "code": "FORBIDDEN",
-                        "message": (
-                            "Only authorized emergency authorities may perform "
-                            "triage, verification, dispatch, or resolution."
-                        ),
-                    },
-                },
-            )
-
-        # Verify incident ownership
-        db = await get_database()
-        existing = await incident_service.get_incident_by_id(db, incident_id)
-        if not existing:
-            raise HTTPException(
-                status_code=404,
-                detail={
-                    "success": False,
-                    "error": {
-                        "code": "INCIDENT_NOT_FOUND",
-                        "message": f"No incident found with ID '{incident_id}'.",
-                    },
-                },
-            )
-
-        is_owner = (
-            existing.id == user.scoped_incident_id
-            or (existing.reporter_id is not None and existing.reporter_id == user.user_id)
-            or (user.scoped_incident_id is None and existing.reporter_id is None)
-        )
-        if not is_owner:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "success": False,
-                    "error": {
-                        "code": "FORBIDDEN",
-                        "message": "Citizens can only cancel their own emergency reports.",
-                    },
-                },
-            )
-
-    # 2. Responder RBAC rules: Responders cannot verify triage or resolve whole incidents directly
-    elif user.is_responder:
-        if payload.status in (IncidentStatus.TRIAGE_PENDING, IncidentStatus.VERIFIED):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "success": False,
-                    "error": {
-                        "code": "FORBIDDEN",
-                        "message": "Responders cannot verify or modify incident triage.",
-                    },
-                },
-            )
-
     db = await get_database()
+    existing = await incident_service.get_incident_by_id(db, incident_id)
+    if not existing:
+        raise incident_not_found(incident_id)
+    await require_incident_access(db, user, existing)
+
+    if user.is_citizen and payload.status != IncidentStatus.CANCELLED:
+        raise api_error(403, "FORBIDDEN", "Citizens can only cancel their own emergency reports.")
+    if user.is_responder and payload.status in (
+        IncidentStatus.TRIAGE_PENDING,
+        IncidentStatus.VERIFIED,
+        IncidentStatus.CANCELLED,
+    ):
+        raise api_error(
+            403, "FORBIDDEN", "Only emergency authorities may triage, verify or cancel incidents."
+        )
 
     try:
         incident = await incident_service.update_incident_status(
-            db, incident_id, target_status, actor=verified_actor
+            db, incident_id, target_status, actor=user.name
         )
     except ValueError as e:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INVALID_TRANSITION",
-                    "message": str(e),
-                },
-            },
-        ) from e
+        raise api_error(400, "INVALID_TRANSITION", str(e)) from e
 
     if not incident:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INCIDENT_NOT_FOUND",
-                    "message": f"No incident found with ID '{incident_id}'.",
-                },
-            },
-        )
+        raise incident_not_found(incident_id)
 
     # Emit realtime event (best-effort)
     try:
@@ -434,7 +284,9 @@ async def update_incident_status(
     return IncidentSingleResponse(data=incident)
 
 
-@router.post("/dev/seed", response_model=IncidentListResponse)
+@router.post(
+    "/dev/seed", response_model=IncidentListResponse, dependencies=[Depends(require_demo_mode)]
+)
 async def seed_dev_incidents(
     user: AuthenticatedUser = Depends(require_authority),
 ):
@@ -457,7 +309,9 @@ async def seed_dev_incidents(
     return IncidentListResponse(data=incidents, count=len(incidents))
 
 
-@router.post("/dev/reset", response_model=IncidentListResponse)
+@router.post(
+    "/dev/reset", response_model=IncidentListResponse, dependencies=[Depends(require_demo_mode)]
+)
 async def reset_dev_database(
     user: AuthenticatedUser = Depends(require_authority),
 ):

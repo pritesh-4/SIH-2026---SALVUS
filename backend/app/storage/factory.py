@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 
 from app.storage.base import ObjectStorageProvider
 from app.storage.cloudinary import CloudinaryStorageProvider
 from app.storage.local import LocalStorageProvider
 from app.storage.s3 import S3StorageProvider
+
+logger = logging.getLogger("salvus.storage")
 
 _provider_instance: ObjectStorageProvider | None = None
 
@@ -24,18 +27,24 @@ def get_storage_provider() -> ObjectStorageProvider:
         provider = CloudinaryStorageProvider()
         if provider.is_configured:
             _provider_instance = provider
-            print(f"[STORAGE] Initialized CloudinaryStorageProvider (cloud={provider.cloud_name})")
+            logger.info(
+                f"[STORAGE] Initialized CloudinaryStorageProvider (cloud={provider.cloud_name})"
+            )
             return _provider_instance
-        print("[STORAGE] Cloudinary not fully configured. Falling back to LocalStorageProvider.")
+        logger.info(
+            "[STORAGE] Cloudinary not fully configured. Falling back to LocalStorageProvider."
+        )
 
     elif provider_name == "s3":
         _provider_instance = S3StorageProvider()
-        print("[STORAGE] Initialized S3StorageProvider")
+        logger.info("[STORAGE] Initialized S3StorageProvider")
         return _provider_instance
 
     # Default to LocalStorageProvider
     _provider_instance = LocalStorageProvider()
-    print(f"[STORAGE] Initialized LocalStorageProvider (base_dir={_provider_instance.base_dir})")
+    logger.info(
+        f"[STORAGE] Initialized LocalStorageProvider (base_dir={_provider_instance.base_dir})"
+    )
     return _provider_instance
 
 

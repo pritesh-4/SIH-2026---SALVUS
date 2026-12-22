@@ -6,23 +6,22 @@ This document details the authentication protocols, role-based access controls (
 
 ## 1. Authentication Architecture
 
-Salvus uses stateless, cryptographically signed JSON Web Tokens (JWT) powered by HMAC-SHA256:
+Salvus uses signed JSON Web Tokens (HS256, `backend/app/auth/jwt_handler.py`) that belong to a login session:
 
-- **Token Handler:** `backend/app/auth/jwt_handler.py`
-- **Algorithm:** `HS256` (HMAC with SHA-256)
-- **Token Validity:** Configurable (default 24 hours / 1,440 minutes)
-- **Token Claims Payload:**
-  ```json
-  {
-    "sub": "auth-user-id",
-    "role": "AUTHORITY",
-    "name": "Central Dispatcher Alok",
-    "scoped_incident_id": null,
-    "scoped_responder_id": null,
-    "iat": 1787832000,
-    "exp": 1787918400
-  }
-  ```
+- **Lifetime:** 7 days for citizens, so a long emergency never locks them out; 12 hours for staff.
+- **Checked on every request:** the account must exist and be active, and the session must not be ended. Role and unit are read from the account, so changes apply at once.
+- **Ending sessions:** logout ends one session. Changing a password or deactivating an account ends all of them and cuts live connections.
+- **Anonymous reporters** get a token that only covers the incident they just reported.
+- **Brute force:** repeated failed logins are blocked per network address and per account.
+- **Signing key:** production refuses to start without a `SECRET_KEY` of 32+ characters. Development uses a new random key per start.
+
+### Demo mode
+
+The demo passwords are public in this repository. `DEMO_MODE=true` turns on the demo logins, sample data and simulation tools. Without it, those tools return 404 and accounts that still have a demo password are locked at startup.
+
+### First authority account
+
+Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. The account is created once, if no active authority exists. All other staff accounts are created through `/api/users`.
 
 ---
 
@@ -43,7 +42,9 @@ Salvus defines four explicit operational roles:
 | **Mutate Shelter Bed Capacity** (`PATCH /api/shelters/{id}`)         |     ❌      |      ❌       |     ✅      |    ✅    |
 | **Subscribe to `authorities` Socket Room**                           |     ❌      |      ❌       |     ✅      |    ✅    |
 | **Subscribe to `incident:{id}` Socket Room**                         | ✅ (Scoped) |  ✅ (Scoped)  |     ✅      |    ✅    |
-| **Execute Fleet Simulation Controls** (`/api/simulation/*`)          |     ❌      |      ❌       |     ✅      |    ✅    |
+| **Fleet Simulation Controls** (`/api/simulation/*`, demo mode only)  |     ❌      |      ❌       |     ✅      |    ✅    |
+| **Manage Accounts** (`/api/users`)                                   |     ❌      |      ❌       |     ✅      |    ✅    |
+| **Read Incidents, Assignments and Units**                            |  ✅ (Own)   | ✅ (Own Unit) |     ✅      |    ✅    |
 
 ---
 
@@ -51,9 +52,12 @@ Salvus defines four explicit operational roles:
 
 Socket connections and room subscriptions enforce strict cryptographic verification:
 
-1. **Handshake Verification:** Clients transmit JWT tokens via `auth: { token: "..." }` or query strings.
-2. **Authority Room Shield:** Only clients with validated `AUTHORITY` or `SYSTEM` role claims can join the `authorities` room. Unauthorized attempts emit a `403 FORBIDDEN` error and are logged.
-3. **Cross-Incident Subscription Guards:** When a `CITIZEN` attempts to join an `incident:{id}` room, the server verifies that `token.scoped_incident_id == {id}`. Attempts to snoop on another citizen's distress channel are strictly blocked.
+1. **Handshake:** clients send their token as `auth: { token }`. Tokens in the URL are not accepted, because URLs end up in logs. Only origins allowed by `CORS_ORIGIN` may connect.
+2. **`authorities`:** authority accounts only.
+3. **`incident:{id}`:** the citizen who reported it, units assigned to it, and authorities.
+4. **`user:{id}`:** that account and authorities. Any other channel name is refused.
+
+The same rules decide who may read an incident over HTTP. They live in `backend/app/auth/access.py`.
 
 ---
 

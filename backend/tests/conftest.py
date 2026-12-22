@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 
+import httpx
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -12,10 +14,45 @@ from httpx import ASGITransport, AsyncClient
 # Ensure the backend root is on sys.path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+# Tests must never use the developer's real keys, database or upload folder. Set before `app`
+# is imported, because importing it reads backend/.env.
+for _key in (
+    "GEMINI_API_KEY",
+    "GROQ_API_KEY",
+    "GEOAPIFY_API_KEY",
+    "GOOGLE_PLACES_API_KEY",
+    "GOOGLE_MAPS_API_KEY",
+):
+    os.environ[_key] = ""
+os.environ.update(
+    ENVIRONMENT="development",
+    DEMO_MODE="true",
+    SECRET_KEY="test-only-signing-key-0123456789abcdef",
+    SMS_PROVIDER="demo",
+    STORAGE_PROVIDER="local",
+    STORAGE_LOCAL_DIR=tempfile.mkdtemp(prefix="salvus-test-uploads-"),
+)
+
 from app.auth.jwt_handler import UserRole, create_access_token
 from app.db import close_database, init_database
 from app.db.seed import seed_database
 from app.main import app
+from app.security.rate_limiter import ALL_LIMITERS
+
+
+@pytest.fixture(autouse=True)
+def block_network(request, monkeypatch):
+    """Fail outgoing requests at once, so results never depend on outside services.
+
+    Tests marked `live` may use the network. SALVUS_LIVE_TESTS=1 allows it for the whole suite.
+    """
+    if os.getenv("SALVUS_LIVE_TESTS") or request.node.get_closest_marker("live"):
+        return
+
+    async def refuse(self, request):
+        raise httpx.ConnectError("Network access is blocked in tests", request=request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", refuse)
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -32,6 +69,9 @@ async def reset_seed_tables(test_db):
     from app.services.sms.factory import get_sms_provider
 
     get_sms_provider(force_refresh=True)
+    for limiter in ALL_LIMITERS:
+        limiter.reset()
+    await test_db.execute("DELETE FROM revoked_sessions")
     await test_db.execute("DELETE FROM notification_deliveries")
     await test_db.execute("DELETE FROM notifications")
     await test_db.execute("DELETE FROM incident_events")

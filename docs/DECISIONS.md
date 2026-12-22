@@ -79,7 +79,7 @@ This document formally records foundational architectural decisions, rationale, 
 - **Context:** Local development, CI test suites, and hackathon demos require zero-configuration, instant database setup without cloud credential friction.
 - **Decision:** Use `aiosqlite` with Write-Ahead Logging (`PRAGMA journal_mode=WAL`) and foreign keys enforced for Phase 1, structuring the schema for clean 1-to-1 migration to PostgreSQL + PostGIS in Phase 6.
 - **Why:** Sub-millisecond local queries, instant test execution (204 tests in $<3$ minutes), atomic transactions, and zero external database infrastructure dependencies.
-- **Trade-offs:** Ephemeral disk on free cloud tiers (mitigated via `AUTO_SEED=true` and persistent disk paths).
+- **Trade-offs:** Ephemeral disk on free cloud tiers (mitigated via `DEMO_MODE=true` and persistent disk paths).
 - **Status:** **Active / Implemented ✅**
 
 ---

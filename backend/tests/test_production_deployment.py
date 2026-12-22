@@ -6,8 +6,9 @@ from unittest.mock import patch
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app import config
 from app.db import resolve_database_path
-from app.main import app, get_cors_origins
+from app.main import app
 
 
 @pytest.mark.asyncio
@@ -70,7 +71,7 @@ def test_cors_origins_parsing():
     """Verify multi-origin CORS strings are properly parsed."""
     cors_str = "https://salvus.vercel.app, https://salvus.onrender.com, http://localhost:5173"
     with patch.dict(os.environ, {"CORS_ORIGIN": cors_str}):
-        origins = get_cors_origins()
+        origins = config.cors_settings()["allow_origins"]
         assert origins == [
             "https://salvus.vercel.app",
             "https://salvus.onrender.com",
@@ -78,7 +79,17 @@ def test_cors_origins_parsing():
         ]
 
     with patch.dict(os.environ, {"CORS_ORIGIN": "*"}):
-        assert get_cors_origins() == ["*"]
+        assert config.cors_settings()["allow_origins"] == ["*"]
+
+
+def test_live_connections_follow_the_same_origin_rule():
+    with patch.dict(os.environ, {"CORS_ORIGIN": "https://salvus.vercel.app"}):
+        assert config.is_allowed_origin("https://salvus.vercel.app")
+        assert not config.is_allowed_origin("https://evil.example")
+    with patch.dict(os.environ, {"CORS_ORIGIN": ""}):
+        assert config.is_allowed_origin("https://preview.vercel.app")
+        assert not config.is_allowed_origin("https://vercel.app.evil.example")
+        assert not config.is_allowed_origin(None)  # native clients send no Origin
 
 
 def test_database_path_resolution():

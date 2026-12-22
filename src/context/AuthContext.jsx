@@ -16,12 +16,20 @@
  * - isLoading     — boolean (true strictly when INITIALIZING)
  * - error         — Human-readable error string | null
  * - login(email, password) — Authenticate credentials & route to role home
+ * - register(fullName, email, password) — Create a citizen account & route to role home
  * - logout()      — Terminate session, clean up realtime, and route to /login
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { loginUser, fetchCurrentUser, logoutUser, parseJwtPayload } from '../services/authService'
+import {
+  loginUser,
+  registerUser,
+  fetchCurrentUser,
+  logoutUser,
+  endServerSession,
+  parseJwtPayload,
+} from '../services/authService'
 import { getAuthToken } from '../services/api'
 import { cleanupSocketOnLogout } from '../lib/realtime/socket'
 import { AuthContext, AUTH_STATE } from './authContextDef'
@@ -145,13 +153,13 @@ export const AuthProvider = ({ children }) => {
   }, [navigate])
 
   // -----------------------------------------------------------------------
-  // 3. Login
+  // 3. Login & Registration
   // -----------------------------------------------------------------------
-  const login = useCallback(
-    async (email, password) => {
+  const enterWith = useCallback(
+    async (request) => {
       setError(null)
 
-      const result = await loginUser(email, password)
+      const result = await request
 
       if (result.success && result.data?.user) {
         const authenticatedUser = {
@@ -195,10 +203,17 @@ export const AuthProvider = ({ children }) => {
     [navigate, location]
   )
 
+  const login = useCallback((email, password) => enterWith(loginUser(email, password)), [enterWith])
+  const register = useCallback(
+    (fullName, email, password) => enterWith(registerUser(fullName, email, password)),
+    [enterWith]
+  )
+
   // -----------------------------------------------------------------------
   // 4. Logout & Comprehensive Teardown
   // -----------------------------------------------------------------------
   const logout = useCallback(() => {
+    endServerSession()
     cleanupSocketOnLogout()
     logoutUser()
     setUser(null)
@@ -219,9 +234,10 @@ export const AuthProvider = ({ children }) => {
       isLoading: authState === AUTH_STATE.INITIALIZING,
       error,
       login,
+      register,
       logout,
     }),
-    [authState, user, error, login, logout]
+    [authState, user, error, login, register, logout]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

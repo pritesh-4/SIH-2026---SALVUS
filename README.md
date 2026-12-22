@@ -457,7 +457,7 @@ Salvus maintains strict architectural truth regarding data sources and execution
 | **OSRM Route Geometry**                | **HYBRID**             | **LIVE** real-world road routing via OSRM HTTP API; **FALLBACK** to 15-waypoint quadratic Bézier arcs.            |
 | **Responder GPS Movement**             | **SIMULATED**          | Deterministic telemetry advancing along computed route corridors at realistic speeds.                             |
 | **Hazard Feed Ingestion**              | **LIVE / CACHED**      | Normalized disaster signals from Open-Meteo and USGS with local cached fallbacks.                                 |
-| **Database on Render Free Tier**       | **EPHEMERAL**          | Resets on cold starts; `AUTO_SEED=true` populates disaster grid. Persistent disk on Render Starter.               |
+| **Database on Render Free Tier**       | **EPHEMERAL**          | Resets on cold starts; `DEMO_MODE=true` populates disaster grid. Persistent disk on Render Starter.               |
 | **CAP / EDXL Interoperability**        | **PLANNED**            | Common Alerting Protocol export for national disaster management agency integration.                              |
 | **PostgreSQL + PostGIS Scale Path**    | **PLANNED**            | Enterprise migration path from SQLite WAL to PostGIS spatial indexes.                                             |
 
@@ -754,19 +754,20 @@ pytest -v
 
 ### Backend (`backend/.env`)
 
-| Variable         | Required | Default                           | Security Level | Description                                    |
-| :--------------- | :------: | :-------------------------------- | :------------: | :--------------------------------------------- |
-| `ENVIRONMENT`    |   Yes    | `development`                     | Public Config  | Runtime mode (`development` / `production`)    |
-| `PORT`           |   Yes    | `8000`                            | Public Config  | ASGI server listen port                        |
-| `HOST`           |   Yes    | `0.0.0.0`                         | Public Config  | Network bind interface                         |
-| `CORS_ORIGIN`    |   Yes    | `*`                               | Server Config  | Allowed CORS origins (comma-separated in prod) |
-| `DATABASE_PATH`  |   Yes    | `data/salvus.db`                  | Server Config  | SQLite database file location                  |
-| `AUTO_SEED`      |   Yes    | `true`                            | Public Config  | Auto-seed disaster baseline on fresh DB        |
-| `SECRET_KEY`     | Optional | Auto-generated                    | Server Secret  | HMAC-SHA256 signing secret for JWT tokens      |
-| `OSRM_BASE_URL`  |   Yes    | `https://router.project-osrm.org` | Server Config  | OSRM routing engine API base URL               |
-| `GEMINI_API_KEY` | Optional | `""`                              | Server Secret  | Google Gemini API key for live AI triage       |
-| `GROQ_API_KEY`   | Optional | `""`                              | Server Secret  | Groq Cloud API key for Llama-3.3 fallback      |
-| `OPENAI_API_KEY` | Optional | `""`                              | Server Secret  | Optional OpenAI API key                        |
+| Variable                                             |  Required   | Default                           | Security Level | Description                                    |
+| :--------------------------------------------------- | :---------: | :-------------------------------- | :------------: | :--------------------------------------------- |
+| `ENVIRONMENT`                                        |     Yes     | `development`                     | Public Config  | Runtime mode (`development` / `production`)    |
+| `PORT`                                               |     Yes     | `8000`                            | Public Config  | ASGI server listen port                        |
+| `HOST`                                               |     Yes     | `0.0.0.0`                         | Public Config  | Network bind interface                         |
+| `CORS_ORIGIN`                                        |     Yes     | `*`                               | Server Config  | Allowed CORS origins (comma-separated in prod) |
+| `DATABASE_PATH`                                      |     Yes     | `data/salvus.db`                  | Server Config  | SQLite database file location                  |
+| `DEMO_MODE`                                          |     No      | `false`                           | Public Config  | Demo logins, sample data and simulation tools  |
+| `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` | First start | -                                 |     Secret     | First authority login                          |
+| `SECRET_KEY`                                         |  Optional   | Auto-generated                    | Server Secret  | HMAC-SHA256 signing secret for JWT tokens      |
+| `OSRM_BASE_URL`                                      |     Yes     | `https://router.project-osrm.org` | Server Config  | OSRM routing engine API base URL               |
+| `GEMINI_API_KEY`                                     |  Optional   | `""`                              | Server Secret  | Google Gemini API key for live AI triage       |
+| `GROQ_API_KEY`                                       |  Optional   | `""`                              | Server Secret  | Groq Cloud API key for Llama-3.3 fallback      |
+| `OPENAI_API_KEY`                                     |  Optional   | `""`                              | Server Secret  | Optional OpenAI API key                        |
 
 ---
 
@@ -808,7 +809,7 @@ pytest -v
 
 > [!IMPORTANT]
 > **Database Persistence Notice:**
-> On the Render Free tier, the filesystem is ephemeral and resets on service restarts. The `AUTO_SEED=true` flag automatically reseeds the active disaster response grid. For permanent production persistence, mount a Render Persistent Disk at `/var/data` and set `DATABASE_PATH=/var/data/salvus.db`.
+> On the Render Free tier, the filesystem is ephemeral and resets on service restarts. The `DEMO_MODE=true` flag automatically reseeds the active disaster response grid. For permanent production persistence, mount a Render Persistent Disk at `/var/data` and set `DATABASE_PATH=/var/data/salvus.db`.
 
 ---
 

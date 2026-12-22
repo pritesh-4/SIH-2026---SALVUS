@@ -10,11 +10,16 @@ Rooms:
 
 from __future__ import annotations
 
-import urllib.parse
+import logging
 
+import jwt
 import socketio
 
-from app.auth.jwt_handler import AuthenticatedUser, verify_access_token
+from app import config
+from app.auth.access import can_view_incident
+from app.auth.dependencies import authenticate_token
+from app.auth.jwt_handler import AuthenticatedUser
+from app.db import get_database
 from app.models import (
     AITriageAssessment,
     AssignmentResponse,
@@ -24,13 +29,15 @@ from app.models import (
     ShelterResponse,
 )
 
+logger = logging.getLogger("salvus.realtime")
+
 # ---------------------------------------------------------------------------
 # Socket.IO server instance (async mode for FastAPI)
 # ---------------------------------------------------------------------------
 
 sio = socketio.AsyncServer(
     async_mode="asgi",
-    cors_allowed_origins="*",
+    cors_allowed_origins=lambda origin, environ: config.is_allowed_origin(origin),
     logger=False,
     engineio_logger=False,
 )
@@ -41,178 +48,77 @@ sio = socketio.AsyncServer(
 # ---------------------------------------------------------------------------
 
 
-def _extract_token_from_environ(environ: dict, auth: dict | None) -> str | None:
-    """Extract auth token from auth payload or query string."""
-    if auth and isinstance(auth, dict) and auth.get("token"):
-        return str(auth["token"]).strip()
-
-    # Fallback to query string
-    qs = environ.get("QUERY_STRING", "")
-    if qs:
-        params = urllib.parse.parse_qs(qs)
-        if "token" in params and params["token"]:
-            return params["token"][0].strip()
-
-    return None
-
-
 @sio.event
 async def connect(sid: str, environ: dict, auth: dict | None = None):
-    """Handle and cryptographically authenticate new client connection."""
-    token = _extract_token_from_environ(environ, auth)
-    if token:
-        try:
-            user = verify_access_token(token)
-            await sio.save_session(sid, {"user": user.model_dump(), "authenticated": True})
-            # Enter private user-scoped room
-            await sio.enter_room(sid, f"user:{user.user_id}")
-            if user.is_authority:
-                await sio.enter_room(sid, "authorities")
-            print(
-                f"[Socket.IO] Authenticated client connected: {sid} "
-                f"as {user.name} ({user.role.value}) -> room: user:{user.user_id}"
-            )
-            return
-        except Exception as err:
-            print(f"[Socket.IO] Token verification failed for {sid}: {err}")
-            await sio.save_session(sid, {"user": None, "authenticated": False, "error": str(err)})
-            return
+    """Authenticate a new connection. Without a valid token it may connect but join nothing."""
+    token = auth.get("token") if isinstance(auth, dict) else None
+    try:
+        user = await authenticate_token(str(token)) if token else None
+    except jwt.PyJWTError as err:
+        logger.info("Live connection %s sent an invalid token: %s", sid, err)
+        user = None
 
-    # Anonymous connection (limited permissions)
-    await sio.save_session(sid, {"user": None, "authenticated": False, "role": "ANONYMOUS"})
-    print(f"[Socket.IO] Anonymous client connected: {sid}")
+    await sio.save_session(sid, {"user": user.model_dump() if user else None})
+    if user:
+        await sio.enter_room(sid, f"user:{user.user_id}")
+        if user.is_authority:
+            await sio.enter_room(sid, "authorities")
+    logger.debug("Client %s connected as %s", sid, user.role.value if user else "anonymous")
+
+
+async def disconnect_user(user_id: str) -> None:
+    """Drop an account's live connections, which would otherwise outlive its sessions."""
+    for sid, _ in list(sio.manager.get_participants("/", f"user:{user_id}")):
+        await sio.disconnect(sid)
 
 
 @sio.event
 async def disconnect(sid: str):
     """Handle client disconnection."""
-    print(f"[Socket.IO] Client disconnected: {sid}")
+    logger.debug(f"[Socket.IO] Client disconnected: {sid}")
+
+
+async def may_join_room(user: AuthenticatedUser | None, room: str) -> bool:
+    """Whether this caller may listen to a live channel. Unknown room names are refused."""
+    if user is None:
+        return False
+    kind, _, target = room.partition(":")
+    if room == "authorities":
+        return user.is_authority
+    if kind == "user":
+        return user.is_authority or user.user_id == target
+    if kind == "incident":
+        from app.services.incident_service import get_incident_by_id
+
+        db = await get_database()
+        incident = await get_incident_by_id(db, target)
+        return incident is not None and await can_view_incident(db, user, incident)
+    return False
 
 
 @sio.event
 async def join_room(sid: str, data: dict):
-    """Join a named room with strict RBAC room authorization.
-
-    Protected rooms:
-        - "authorities"   : Requires AUTHORITY or SYSTEM role
-        - "incident:<id>" : Requires AUTHORITY/SYSTEM, or CITIZEN scoped to this incident,
-                            or RESPONDER assigned to this incident.
-    """
-    if not isinstance(data, dict):
-        return
-
-    room = data.get("room")
+    """Join a live channel after checking that the caller may see what it carries."""
+    room = data.get("room") if isinstance(data, dict) else None
     if not room or not isinstance(room, str):
         return
 
     session = await sio.get_session(sid) or {}
-    user_data = session.get("user")
-    user = AuthenticatedUser(**user_data) if user_data else None
+    user = AuthenticatedUser(**session["user"]) if session.get("user") else None
+    if not await may_join_room(user, room):
+        logger.warning("Refused %s access to live channel %s", user and user.user_id, room)
+        await sio.emit(
+            "error",
+            {
+                "code": "FORBIDDEN" if user else "UNAUTHORIZED",
+                "message": "You do not have access to this live channel.",
+                "room": room,
+            },
+            to=sid,
+        )
+        return
 
-    # 1. Protect 'authorities' room
-    if room == "authorities":
-        if not user or not user.is_authority:
-            print(
-                f"[Socket.IO Security Alert] Blocked unauthorized join to 'authorities' "
-                f"from sid={sid}"
-            )
-            await sio.emit(
-                "error",
-                {
-                    "code": "FORBIDDEN",
-                    "message": (
-                        "Access denied. Only verified emergency authority operators "
-                        "may subscribe to the authorities room."
-                    ),
-                    "room": room,
-                },
-                to=sid,
-            )
-            return
-
-    # 2. Protect 'incident:{id}' rooms (Citizen data isolation)
-    elif room.startswith("incident:"):
-        incident_id = room.split(":", 1)[1].strip()
-        if not user:
-            print(
-                f"[Socket.IO Security Alert] Blocked unauthenticated join to '{room}' "
-                f"from sid={sid}"
-            )
-            await sio.emit(
-                "error",
-                {
-                    "code": "UNAUTHORIZED",
-                    "message": (
-                        "Authentication required to subscribe to incident distress channels."
-                    ),
-                    "room": room,
-                },
-                to=sid,
-            )
-
-            return
-
-        if user.is_citizen:
-            # Verify citizen ownership of this specific incident
-            if user.scoped_incident_id and user.scoped_incident_id != incident_id:
-                print(
-                    f"[Socket.IO Security Alert] Citizen '{user.user_id}' "
-                    f"attempted cross-incident subscription to '{room}'"
-                )
-                await sio.emit(
-                    "error",
-                    {
-                        "code": "FORBIDDEN",
-                        "message": "Citizens may only subscribe to their own active incident room.",
-                        "room": room,
-                    },
-                    to=sid,
-                )
-                return
-
-    # 3. Protect 'user:{id}' private rooms
-    elif room.startswith("user:"):
-        target_user_id = room.split(":", 1)[1].strip()
-        if not user:
-            print(
-                f"[Socket.IO Security Alert] Blocked unauthenticated join to '{room}' "
-                f"from sid={sid}"
-            )
-            await sio.emit(
-                "error",
-                {
-                    "code": "UNAUTHORIZED",
-                    "message": (
-                        "Authentication required to subscribe to private notification inbox."
-                    ),
-                    "room": room,
-                },
-                to=sid,
-            )
-            return
-
-        if not user.is_authority and user.user_id != target_user_id:
-            print(
-                f"[Socket.IO Security Alert] User '{user.user_id}' "
-                f"attempted cross-user subscription to '{room}'"
-            )
-            await sio.emit(
-                "error",
-                {
-                    "code": "FORBIDDEN",
-                    "message": (
-                        "Access denied. You may only subscribe to your own "
-                        "private notification inbox."
-                    ),
-                    "room": room,
-                },
-                to=sid,
-            )
-            return
-
-    # Authorized: Enter room and confirm
     await sio.enter_room(sid, room)
-    print(f"[Socket.IO] {sid} authorized and joined room: {room}")
     await sio.emit("room_joined", {"room": room}, to=sid)
 
 
@@ -223,7 +129,7 @@ async def leave_room(sid: str, data: dict):
         room = data.get("room")
         if room:
             await sio.leave_room(sid, room)
-            print(f"[Socket.IO] {sid} left room: {room}")
+            logger.debug(f"[Socket.IO] {sid} left room: {room}")
 
 
 # ---------------------------------------------------------------------------
@@ -235,7 +141,7 @@ async def emit_incident_created(incident: IncidentResponse) -> None:
     """Broadcast a new incident to the authorities room."""
     payload = incident.model_dump()
     await sio.emit("incident.created", payload, room="authorities")
-    print(f"[Socket.IO] Emitted incident.created → authorities ({incident.ticket_id})")
+    logger.debug(f"[Socket.IO] Emitted incident.created → authorities ({incident.ticket_id})")
 
 
 async def emit_incident_response_state_changed(
@@ -266,7 +172,7 @@ async def emit_incident_response_state_changed(
     incident_room = f"incident:{incident.id}"
     await sio.emit("incident.response_state_changed", payload, room=incident_room)
 
-    print(
+    logger.debug(
         f"[Socket.IO] Emitted incident.response_state_changed → authorities + {incident_room} "
         f"({incident.ticket_id} → {new_status})"
     )
@@ -296,7 +202,7 @@ async def emit_responder_status_changed(responder: ResponderResponse) -> None:
         room = f"incident:{responder.assigned_incident_id}"
         await sio.emit("responder.status_changed", payload, room=room)
 
-    print(
+    logger.debug(
         f"[Socket.IO] Emitted responder.status_changed → {responder.unit_name} ({responder.status})"
     )
 
@@ -310,7 +216,7 @@ async def emit_responder_location_updated(responder: ResponderResponse) -> None:
         room = f"incident:{responder.assigned_incident_id}"
         await sio.emit("responder.location_updated", payload, room=room)
 
-    print(
+    logger.debug(
         f"[Socket.IO] Emitted responder.location_updated → {responder.unit_name} "
         f"({responder.latitude:.4f}, {responder.longitude:.4f})"
     )
@@ -358,7 +264,7 @@ async def emit_assignment_created(
         incident_room = f"incident:{incident_id}"
         await sio.emit("assignment.created", payload, room=incident_room)
 
-    print(
+    logger.debug(
         f"[Socket.IO] Emitted assignment.created → "
         f"{payload.get('responder_id')} for incident {incident_id}"
     )
@@ -392,7 +298,7 @@ async def emit_assignment_status_changed(
         incident_room = f"incident:{assignment.incident_id}"
         await sio.emit("assignment.status_changed", payload, room=incident_room)
 
-    print(
+    logger.debug(
         f"[Socket.IO] Emitted assignment.status_changed → {assignment.id} "
         f"({previous_status} → {assignment.status})"
     )
@@ -454,7 +360,7 @@ async def emit_assignment_reassigned(
             room=incident_room,
         )
 
-    print(
+    logger.debug(
         f"[Socket.IO] Emitted assignment.reassigned → {incident.ticket_id}: "
         f"{previous_responder.unit_name if previous_responder else 'None'} "
         f"→ {new_responder.unit_name}"
@@ -465,7 +371,7 @@ async def emit_shelter_updated(shelter: ShelterResponse) -> None:
     """Broadcast shelter capacity or status updates."""
     payload = shelter.model_dump()
     await sio.emit("shelter.updated", payload, room="authorities")
-    print(
+    logger.debug(
         f"[Socket.IO] Emitted shelter.updated → {shelter.name} ({shelter.available_beds} beds free)"
     )
 
@@ -502,7 +408,7 @@ async def emit_incident_triage_updated(
         }
         await sio.emit("incident.triage_updated", citizen_payload, room=incident_room)
 
-    print(
+    logger.debug(
         f"[Socket.IO] Emitted incident.triage_updated → authorities ({assessment.source_label}) "
         f"+ progress to incident:{incident_id} for {ticket_id or incident_id}"
     )
@@ -513,7 +419,7 @@ async def emit_hazard_alert_created(alert_data: dict) -> None:
     payload = alert_data if isinstance(alert_data, dict) else alert_data.model_dump()
     await sio.emit("hazard.alert_created", payload)
     await sio.emit("hazard:alert_created", payload)
-    print(
+    logger.debug(
         f"[Socket.IO] Emitted hazard.alert_created → {payload.get('id')} ({payload.get('title')})"
     )
 
@@ -523,7 +429,7 @@ async def emit_hazard_alert_updated(alert_data: dict) -> None:
     payload = alert_data if isinstance(alert_data, dict) else alert_data.model_dump()
     await sio.emit("hazard.alert_updated", payload)
     await sio.emit("hazard:alert_updated", payload)
-    print(f"[Socket.IO] Emitted hazard.alert_updated → {payload.get('id')}")
+    logger.debug(f"[Socket.IO] Emitted hazard.alert_updated → {payload.get('id')}")
 
 
 async def emit_hazard_alert_expired(alert_id: str) -> None:
@@ -531,7 +437,7 @@ async def emit_hazard_alert_expired(alert_id: str) -> None:
     payload = {"id": alert_id, "alert_id": alert_id, "status": "EXPIRED"}
     await sio.emit("hazard.alert_expired", payload)
     await sio.emit("hazard:alert_expired", payload)
-    print(f"[Socket.IO] Emitted hazard.alert_expired → {alert_id}")
+    logger.debug(f"[Socket.IO] Emitted hazard.alert_expired → {alert_id}")
 
 
 # ---------------------------------------------------------------------------
@@ -554,7 +460,7 @@ async def emit_notification_created(notification: NotificationResponse) -> None:
         # User-scoped private delivery
         await sio.emit("notification:new", payload, room=f"user:{notification.recipient_id}")
 
-    print(
+    logger.debug(
         f"[Socket.IO] Emitted notification:new → {notification.recipient_id} "
         f"[{notification.type.value}] ({notification.priority.value})"
     )

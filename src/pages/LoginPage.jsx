@@ -6,7 +6,7 @@
  * Core Guarantees:
  * 1. Single unified entry point with explicit role guidance and calm feedback.
  * 2. Real credential verification via POST /api/auth/login (no mock bypasses).
- * 3. Hackathon demo sign-in helper that fills credentials and executes real authentication.
+ * 3. Citizen sign-up, plus demo sign-in buttons only when the server runs in demo mode.
  * 4. Password show/hide toggle, email format validation, and clear error categorization.
  * 5. Active emergency session detection and session expiration recovery.
  * 6. Accessible (WCAG AA), keyboard navigable, and fully responsive (360px to 1440px+).
@@ -16,6 +16,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { loadEmergencyCache } from '../lib/emergencyCache'
+import { fetchDemoMode } from '../services/api'
 
 const ROLES = [
   {
@@ -40,14 +41,25 @@ const ROLES = [
   },
 ]
 
+const MIN_PASSWORD_LENGTH = 10
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export const LoginPage = () => {
-  const { login, isAuthenticated, isLoading: authLoading, error: authError, role } = useAuth()
+  const {
+    login,
+    register,
+    isAuthenticated,
+    isLoading: authLoading,
+    error: authError,
+    role,
+  } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
 
   const [selectedRole, setSelectedRole] = useState('CITIZEN')
+  const [isCreating, setIsCreating] = useState(false)
+  const [isDemoServer, setIsDemoServer] = useState(false)
+  const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -59,6 +71,19 @@ export const LoginPage = () => {
   })
 
   const isSessionExpired = location.state?.reason === 'SESSION_EXPIRED'
+
+  // Sign-up is for citizens only; an authority creates the other accounts.
+  const isSignUp = isCreating && selectedRole === 'CITIZEN'
+
+  useEffect(() => {
+    let isCancelled = false
+    fetchDemoMode().then((isDemo) => {
+      if (!isCancelled) setIsDemoServer(isDemo)
+    })
+    return () => {
+      isCancelled = true
+    }
+  }, [])
 
   // -------------------------------------------------------------------------
   // 2. Redirect if Already Authenticated
@@ -74,7 +99,7 @@ export const LoginPage = () => {
   // 3. Form Submission Handler
   // -------------------------------------------------------------------------
   const executeLogin = useCallback(
-    async (emailToSubmit, passwordToSubmit) => {
+    async (emailToSubmit, passwordToSubmit, newAccountName = null) => {
       setLocalError(null)
 
       const trimmedEmail = (emailToSubmit || '').trim()
@@ -93,9 +118,23 @@ export const LoginPage = () => {
         return
       }
 
+      if (newAccountName !== null) {
+        if (!newAccountName.trim()) {
+          setLocalError('Please enter your full name.')
+          return
+        }
+        if (passwordToSubmit.length < MIN_PASSWORD_LENGTH) {
+          setLocalError(`Please choose a password of at least ${MIN_PASSWORD_LENGTH} characters.`)
+          return
+        }
+      }
+
       setIsSubmitting(true)
       try {
-        const result = await login(trimmedEmail, passwordToSubmit)
+        const result =
+          newAccountName === null
+            ? await login(trimmedEmail, passwordToSubmit)
+            : await register(newAccountName, trimmedEmail, passwordToSubmit)
         if (!result.success) {
           setLocalError(result.error || 'Unable to sign in. Please verify your credentials.')
         }
@@ -107,12 +146,12 @@ export const LoginPage = () => {
         setIsSubmitting(false)
       }
     },
-    [login]
+    [login, register]
   )
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    executeLogin(email, password)
+    executeLogin(email, password, isSignUp ? fullName : null)
   }
 
   // -------------------------------------------------------------------------
@@ -262,6 +301,32 @@ export const LoginPage = () => {
 
         {/* Login Form */}
         <form onSubmit={handleSubmit} className="p-6 pt-3 space-y-4">
+          {isSignUp && (
+            <div>
+              <label
+                htmlFor="signup-name"
+                className="block text-xs font-semibold text-salvus-text-secondary mb-1.5"
+              >
+                Full Name
+              </label>
+              <input
+                id="signup-name"
+                type="text"
+                autoComplete="name"
+                required
+                maxLength={120}
+                value={fullName}
+                onChange={(e) => {
+                  setFullName(e.target.value)
+                  setLocalError(null)
+                }}
+                placeholder="Name for rescuers to ask for"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-salvus-bg border border-salvus-border text-salvus-text-primary placeholder-salvus-text-muted text-sm focus:outline-none focus:ring-2 focus:ring-salvus-info/50 focus:border-salvus-info transition-all"
+                disabled={isSubmitting}
+              />
+            </div>
+          )}
+
           {/* Email Input */}
           <div>
             <label
@@ -280,7 +345,7 @@ export const LoginPage = () => {
                 setEmail(e.target.value)
                 setLocalError(null)
               }}
-              placeholder={activeRoleData.defaultEmail}
+              placeholder="you@example.com"
               className="w-full px-3.5 py-2.5 rounded-lg bg-salvus-bg border border-salvus-border text-salvus-text-primary placeholder-salvus-text-muted text-sm focus:outline-none focus:ring-2 focus:ring-salvus-info/50 focus:border-salvus-info transition-all"
               disabled={isSubmitting}
             />
@@ -300,14 +365,16 @@ export const LoginPage = () => {
               <input
                 id="login-password"
                 type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
+                autoComplete={isSignUp ? 'new-password' : 'current-password'}
                 required
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value)
                   setLocalError(null)
                 }}
-                placeholder="Enter your password"
+                placeholder={
+                  isSignUp ? `At least ${MIN_PASSWORD_LENGTH} characters` : 'Enter your password'
+                }
                 className="w-full px-3.5 py-2.5 pr-10 rounded-lg bg-salvus-bg border border-salvus-border text-salvus-text-primary placeholder-salvus-text-muted text-sm focus:outline-none focus:ring-2 focus:ring-salvus-info/50 focus:border-salvus-info transition-all"
                 disabled={isSubmitting}
               />
@@ -338,50 +405,65 @@ export const LoginPage = () => {
             {isSubmitting ? (
               <span className="flex items-center justify-center gap-2">
                 <span className="h-4 w-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                Signing in…
+                {isSignUp ? 'Creating account…' : 'Signing in…'}
               </span>
+            ) : isSignUp ? (
+              'Create account'
             ) : (
               `Sign in as ${activeRoleData.label}`
             )}
           </button>
 
-          {/* Hackathon Quick Demo Sign-In Helper */}
-          <div className="pt-4 border-t border-salvus-border">
-            <div className="flex items-center justify-between text-[11px] text-salvus-text-muted mb-2 font-medium">
-              <span>⚡ Hackathon Evaluation Quick Sign-In</span>
+          {selectedRole === 'CITIZEN' && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsCreating((prev) => !prev)
+                setLocalError(null)
+              }}
+              disabled={isSubmitting}
+              className="w-full py-1 text-xs font-semibold text-salvus-info hover:underline cursor-pointer rounded focus:outline-none focus:ring-2 focus:ring-salvus-info/50"
+            >
+              {isSignUp ? 'Already have an account? Sign in' : 'New to Salvus? Create an account'}
+            </button>
+          )}
+
+          {/* Demo sign-in, only where the server offers the demo accounts */}
+          {isDemoServer && (
+            <div className="pt-4 border-t border-salvus-border">
+              <div className="flex items-center justify-between text-[11px] text-salvus-text-muted mb-2 font-medium">
+                <span>⚡ Demo Sign-In</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleQuickDemo('CITIZEN')}
+                  disabled={isSubmitting}
+                  className="py-2 px-2.5 rounded-lg bg-salvus-surface-elevated hover:bg-salvus-surface-hover border border-salvus-border text-salvus-text-secondary hover:text-salvus-text-primary text-xs font-semibold transition-colors cursor-pointer text-center flex items-center justify-center gap-1.5"
+                  title="Populate demo citizen credentials and sign in"
+                >
+                  <span>👤</span>
+                  <span>Demo Citizen</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickDemo('AUTHORITY')}
+                  disabled={isSubmitting}
+                  className="py-2 px-2.5 rounded-lg bg-salvus-surface-elevated hover:bg-salvus-surface-hover border border-salvus-border text-salvus-text-secondary hover:text-salvus-text-primary text-xs font-semibold transition-colors cursor-pointer text-center flex items-center justify-center gap-1.5"
+                  title="Populate demo authority credentials and sign in"
+                >
+                  <span>🛡️</span>
+                  <span>Demo Authority</span>
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuickDemo('CITIZEN')}
-                disabled={isSubmitting}
-                className="py-2 px-2.5 rounded-lg bg-salvus-surface-elevated hover:bg-salvus-surface-hover border border-salvus-border text-salvus-text-secondary hover:text-salvus-text-primary text-xs font-semibold transition-colors cursor-pointer text-center flex items-center justify-center gap-1.5"
-                title="Populate demo citizen credentials and sign in"
-              >
-                <span>👤</span>
-                <span>Demo Citizen</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickDemo('AUTHORITY')}
-                disabled={isSubmitting}
-                className="py-2 px-2.5 rounded-lg bg-salvus-surface-elevated hover:bg-salvus-surface-hover border border-salvus-border text-salvus-text-secondary hover:text-salvus-text-primary text-xs font-semibold transition-colors cursor-pointer text-center flex items-center justify-center gap-1.5"
-                title="Populate demo authority credentials and sign in"
-              >
-                <span>🛡️</span>
-                <span>Demo Authority</span>
-              </button>
-            </div>
-          </div>
+          )}
         </form>
       </main>
 
       {/* Footer Security Notice */}
       <footer className="mt-6 text-center max-w-sm text-[11px] text-salvus-text-muted space-y-1">
         <p>Salvus Emergency Gateway • Authorized personnel & citizens only.</p>
-        <p className="text-[10px] opacity-75">
-          Demo accounts authenticate against live database bcrypt records.
-        </p>
       </footer>
     </div>
   )

@@ -78,18 +78,19 @@ Returns the currently authenticated user's profile and RBAC permissions.
   }
   ```
 
-### `POST /api/auth/token` _(Development & Backward Compatibility)_
+### Accounts and sessions
 
-Issues signed JWT token for development, integration tests, or simulation scripts.
+| Endpoint                         | Auth        | Purpose                                                                                        |
+| :------------------------------- | :---------- | :--------------------------------------------------------------------------------------------- |
+| `POST /api/auth/register`        | None        | Create a citizen account (`email`, `password` of 10+ characters, `full_name`) and log in.      |
+| `POST /api/auth/logout`          | Any role    | End this session. Other devices stay signed in.                                                |
+| `POST /api/auth/change-password` | Any account | `current_password`, `new_password`. Ends every session and returns a fresh token.              |
+| `GET /api/users`                 | `AUTHORITY` | List accounts, optionally by `role`.                                                           |
+| `POST /api/users`                | `AUTHORITY` | Create a `RESPONDER` login (needs `responder_id`, the unit it acts for) or an `AUTHORITY` one. |
+| `PATCH /api/users/{id}`          | `AUTHORITY` | Rename, relink, reset the password or set `is_active`.                                         |
 
-- **Auth:** None
-- **Request Body:**
-  ```json
-  {
-    "role": "AUTHORITY",
-    "name": "Duty Dispatcher"
-  }
-  ```
+Registering an address that is already used returns 409 `EMAIL_TAKEN`. Too many failed logins or
+sign-ups return 429 `RATE_LIMIT_EXCEEDED` with a `Retry-After` header.
 
 ---
 
@@ -607,23 +608,6 @@ Resets all responder coordinates and statuses to baseline seed values.
 ---
 
 ## 11. Authentication API (`/api/auth`)
-
-### `POST /api/auth/token`
-
-Issues a cryptographically signed HMAC-SHA256 JWT access token for a role.
-
-- **Request Payload:** `{"role": "AUTHORITY", "name": "Duty Dispatcher"}`
-- **Response (200 OK):**
-  ```json
-  {
-    "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-    "token_type": "bearer",
-    "role": "AUTHORITY",
-    "user_id": "authority-a1b2c3d4",
-    "name": "Duty Dispatcher",
-    "expires_in": 86400
-  }
-  ```
 
 ### `GET /api/auth/me`
 

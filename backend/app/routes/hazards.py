@@ -10,8 +10,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
+from app.auth.dependencies import require_authority
 from app.db import get_database
 from app.models import (
     AlertStatus,
@@ -119,7 +120,11 @@ async def get_area_safety_status(
     return await hazard_service.evaluate_area_safety(lat=lat, lon=lon, db=db)
 
 
-@router.get("/api/hazards/clusters", response_model=IncidentClusterListResponse)
+@router.get(
+    "/api/hazards/clusters",
+    response_model=IncidentClusterListResponse,
+    dependencies=[Depends(require_authority)],
+)
 async def list_incident_clusters():
     """Retrieve spatial clusters of active emergency incidents."""
     db = await get_database()
@@ -128,7 +133,11 @@ async def list_incident_clusters():
     return IncidentClusterListResponse(data=clusters, count=len(clusters))
 
 
-@router.get("/api/situation/summary", response_model=SituationSummaryResponse)
+@router.get(
+    "/api/situation/summary",
+    response_model=SituationSummaryResponse,
+    dependencies=[Depends(require_authority)],
+)
 async def get_situation_summary():
     """Retrieve authority situational briefing and ground truth operational statistics."""
     db = await get_database()

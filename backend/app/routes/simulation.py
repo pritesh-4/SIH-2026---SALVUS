@@ -6,11 +6,14 @@ the identical domain model, database mutations, and Socket.IO events as producti
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.auth.dependencies import require_authority
+from app.auth.dependencies import require_authority, require_demo_mode
 from app.auth.jwt_handler import AuthenticatedUser
 from app.db import get_database
+from app.errors import api_error
 from app.models import (
     ResponderSingleResponse,
     SimulationStepRequest,
@@ -23,7 +26,11 @@ from app.realtime.socket_manager import (
 )
 from app.services import assignment_service, responder_service
 
-router = APIRouter(prefix="/api/simulation", tags=["simulation"])
+logger = logging.getLogger("salvus.simulation")
+
+router = APIRouter(
+    prefix="/api/simulation", tags=["simulation"], dependencies=[Depends(require_demo_mode)]
+)
 
 
 @router.post("/step", response_model=ResponderSingleResponse)
@@ -36,15 +43,8 @@ async def process_simulation_step(
 
     responder = await responder_service.get_responder_by_id(db, payload.responder_id)
     if not responder:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "RESPONDER_NOT_FOUND",
-                    "message": f"No responder found with ID '{payload.responder_id}'.",
-                },
-            },
+        raise api_error(
+            404, "RESPONDER_NOT_FOUND", f"No responder found with ID '{payload.responder_id}'."
         )
 
     # 1. Update location coordinates in DB
@@ -99,7 +99,7 @@ async def process_simulation_step(
                     pass
         except ValueError as e:
             # If transition is invalid (e.g. already reached later state), ignore gracefully
-            print(f"[Simulation] Lifecycle transition skipped: {e}")
+            logger.warning(f"[Simulation] Lifecycle transition skipped: {e}")
 
     return ResponderSingleResponse(data=updated_resp)
 

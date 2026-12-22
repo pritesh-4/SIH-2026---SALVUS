@@ -10,15 +10,17 @@ Endpoints:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 
+from app.auth.access import require_incident_access, require_unit_access
 from app.auth.dependencies import (
     get_current_user,
-    get_optional_user,
     require_authority,
+    require_responder,
 )
 from app.auth.jwt_handler import AuthenticatedUser
 from app.db import get_database
+from app.errors import api_error, incident_not_found
 from app.models import (
     AssignmentCreate,
     AssignmentListResponse,
@@ -75,16 +77,7 @@ async def create_assignment(
             code = "TERMINAL_INCIDENT"
             status_code = 400
 
-        raise HTTPException(
-            status_code=status_code,
-            detail={
-                "success": False,
-                "error": {
-                    "code": code,
-                    "message": err_msg,
-                },
-            },
-        ) from e
+        raise api_error(status_code, code, err_msg) from e
 
     # Broadcast real-time events
     try:
@@ -111,9 +104,11 @@ async def list_assignments(
     status_filter: str | None = Query(
         None, alias="status", description="Filter by assignment status"
     ),
-    user: AuthenticatedUser | None = Depends(get_optional_user),
+    user: AuthenticatedUser = Depends(require_responder),
 ):
-    """List responder assignments with optional filtering."""
+    """List assignments with optional filtering. Responders only see those of their own unit."""
+    if not user.is_authority:
+        responder_id = user.scoped_responder_id or ""
     db = await get_database()
     assignments = await assignment_service.list_assignments(
         db, incident_id=incident_id, responder_id=responder_id, status=status_filter
@@ -124,22 +119,16 @@ async def list_assignments(
 @router.get("/api/assignments/{assignment_id}", response_model=AssignmentSingleResponse)
 async def get_assignment(
     assignment_id: str,
-    user: AuthenticatedUser | None = Depends(get_optional_user),
+    user: AuthenticatedUser = Depends(require_responder),
 ):
     """Get single assignment by its ID."""
     db = await get_database()
     assignment = await assignment_service.get_assignment_by_id(db, assignment_id)
     if not assignment:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "ASSIGNMENT_NOT_FOUND",
-                    "message": f"No assignment found with ID '{assignment_id}'.",
-                },
-            },
+        raise api_error(
+            404, "ASSIGNMENT_NOT_FOUND", f"No assignment found with ID '{assignment_id}'."
         )
+    require_unit_access(user, assignment.responder_id)
     return AssignmentSingleResponse(data=assignment)
 
 
@@ -149,23 +138,15 @@ async def get_assignment(
 )
 async def get_incident_assignments(
     incident_id: str,
-    user: AuthenticatedUser | None = Depends(get_optional_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     """Get all assignments associated with an incident."""
     db = await get_database()
     # Verify incident exists
     incident = await incident_service.get_incident_by_id(db, incident_id)
     if not incident:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INCIDENT_NOT_FOUND",
-                    "message": f"No incident found with ID '{incident_id}'.",
-                },
-            },
-        )
+        raise incident_not_found(incident_id)
+    await require_incident_access(db, user, incident)
 
     assignments = await assignment_service.get_assignments_for_incident(db, incident_id)
     return AssignmentListResponse(data=assignments, count=len(assignments))
@@ -175,54 +156,18 @@ async def get_incident_assignments(
 async def update_assignment_status(
     assignment_id: str,
     payload: AssignmentStatusUpdate,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(require_responder),
 ):
     """Advance an assignment through its controlled lifecycle with verified RBAC."""
-    if user.is_citizen:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "FORBIDDEN",
-                    "message": "Citizens cannot mutate responder assignment status.",
-                },
-            },
-        )
-
-    # If user is RESPONDER, verify they are assigned to this responder unit
-    if user.is_responder and user.scoped_responder_id:
-        db = await get_database()
-        current = await assignment_service.get_assignment_by_id(db, assignment_id)
-        if current and current.responder_id != user.scoped_responder_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "success": False,
-                    "error": {
-                        "code": "FORBIDDEN",
-                        "message": (
-                            "Responders can only update assignments assigned to their own unit."
-                        ),
-                    },
-                },
-            )
-
     db = await get_database()
 
     # Get current assignment state before transition for event metadata
     current = await assignment_service.get_assignment_by_id(db, assignment_id)
     if not current:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "ASSIGNMENT_NOT_FOUND",
-                    "message": f"No assignment found with ID '{assignment_id}'.",
-                },
-            },
+        raise api_error(
+            404, "ASSIGNMENT_NOT_FOUND", f"No assignment found with ID '{assignment_id}'."
         )
+    require_unit_access(user, current.responder_id)
 
     try:
         updated = await assignment_service.update_assignment_status(
@@ -233,27 +178,11 @@ async def update_assignment_status(
             notes=payload.notes,
         )
     except ValueError as e:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INVALID_TRANSITION",
-                    "message": str(e),
-                },
-            },
-        ) from e
+        raise api_error(400, "INVALID_TRANSITION", str(e)) from e
 
     if not updated:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "ASSIGNMENT_NOT_FOUND",
-                    "message": f"No assignment found with ID '{assignment_id}'.",
-                },
-            },
+        raise api_error(
+            404, "ASSIGNMENT_NOT_FOUND", f"No assignment found with ID '{assignment_id}'."
         )
 
     # Broadcast real-time events

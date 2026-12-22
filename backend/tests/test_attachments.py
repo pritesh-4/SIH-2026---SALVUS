@@ -9,7 +9,7 @@ import pytest
 from app.auth.jwt_handler import UserRole, create_access_token
 from app.db import get_database
 from app.models import AIVisionAssessment, AIVisionObservation
-from app.security.rate_limiter import AttachmentRateLimiter
+from app.security.rate_limiter import attachment_uploads
 from app.services import attachment_service
 from app.services.vision_service import VisionService
 from app.storage.cloudinary import CloudinaryStorageProvider
@@ -359,12 +359,23 @@ class TestAttachmentAuthorization:
             """,
             (responder_id, incident_id),
         )
+        await db.execute(
+            """
+            INSERT INTO assignments (
+                id, incident_id, responder_id, status, assigned_at, created_at, updated_at
+            )
+            VALUES ('asg-42', ?, ?, 'ASSIGNED', '2026-08-28T00:00:00Z',
+                    '2026-08-28T00:00:00Z', '2026-08-28T00:00:00Z')
+            """,
+            (incident_id, responder_id),
+        )
         await db.commit()
 
         responder_jwt = create_access_token(
-            user_id=responder_id,
+            user_id="usr-42",
             role=UserRole.RESPONDER,
             name="NDRF Unit 42",
+            scoped_responder_id=responder_id,
         )
         resp_headers = {"Authorization": f"Bearer {responder_jwt}"}
 
@@ -652,7 +663,7 @@ class TestRateLimiting:
         headers = {"Authorization": f"Bearer {token}"}
 
         # Configure small limit for this test
-        limiter = AttachmentRateLimiter.get_instance()
+        limiter = attachment_uploads
         limiter.max_requests = 2
         limiter.window_seconds = 30
         limiter._history.clear()

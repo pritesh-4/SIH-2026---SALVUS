@@ -9,11 +9,12 @@ Endpoints:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.auth.dependencies import require_authority
 from app.auth.jwt_handler import AuthenticatedUser
 from app.db import get_database
+from app.errors import api_error
 from app.models import (
     ShelterListResponse,
     ShelterRecommendationListResponse,
@@ -67,16 +68,7 @@ async def get_shelter(shelter_id: str):
     db = await get_database()
     shelter = await shelter_service.get_shelter_by_id(db, shelter_id)
     if not shelter:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "SHELTER_NOT_FOUND",
-                    "message": f"No shelter found with ID '{shelter_id}'.",
-                },
-            },
-        )
+        raise api_error(404, "SHELTER_NOT_FOUND", f"No shelter found with ID '{shelter_id}'.")
     return ShelterSingleResponse(data=shelter)
 
 
@@ -96,16 +88,7 @@ async def update_shelter(
         supplies_status=payload.supplies_status,
     )
     if not shelter:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "SHELTER_NOT_FOUND",
-                    "message": f"No shelter found with ID '{shelter_id}'.",
-                },
-            },
-        )
+        raise api_error(404, "SHELTER_NOT_FOUND", f"No shelter found with ID '{shelter_id}'.")
 
     # Broadcast real-time shelter update
     try:

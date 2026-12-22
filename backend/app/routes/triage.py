@@ -8,11 +8,12 @@ Endpoints:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from app.auth.dependencies import require_authority
 from app.auth.jwt_handler import AuthenticatedUser
 from app.db import get_database
+from app.errors import api_error
 from app.models import (
     AITriageSingleResponse,
     IncidentSingleResponse,
@@ -32,30 +33,14 @@ async def analyze_incident_triage(
     db = await get_database()
     incident = await incident_service.get_incident_by_id(db, incident_id)
     if not incident:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INCIDENT_NOT_FOUND",
-                    "message": f"No incident found with ID '{incident_id}'.",
-                },
-            },
-        )
+        raise api_error(404, "INCIDENT_NOT_FOUND", f"No incident found with ID '{incident_id}'.")
 
     if incident.status in ("RESOLVED", "CANCELLED"):
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INCIDENT_TERMINAL",
-                    "message": (
-                        f"Cannot analyze triage for terminal incident "
-                        f"#{incident.ticket_id} ({incident.status})."
-                    ),
-                },
-            },
+        raise api_error(
+            400,
+            "INCIDENT_TERMINAL",
+            f"Cannot analyze triage for terminal incident "
+            f"#{incident.ticket_id} ({incident.status}).",
         )
 
     from app.realtime.socket_manager import emit_incident_triage_updated
@@ -115,28 +100,10 @@ async def verify_incident_triage(
             db, incident_id, verified_payload
         )
     except ValueError as e:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INVALID_VERIFICATION",
-                    "message": str(e),
-                },
-            },
-        ) from e
+        raise api_error(400, "INVALID_VERIFICATION", str(e)) from e
 
     if not updated_incident:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INCIDENT_NOT_FOUND",
-                    "message": f"No incident found with ID '{incident_id}'.",
-                },
-            },
-        )
+        raise api_error(404, "INCIDENT_NOT_FOUND", f"No incident found with ID '{incident_id}'.")
 
     # Broadcast verification and status change
     try:

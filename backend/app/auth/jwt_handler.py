@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
@@ -10,21 +9,18 @@ from typing import Any
 import jwt
 from pydantic import BaseModel, Field
 
-# ---------------------------------------------------------------------------
-# Constants & Configuration
-# ---------------------------------------------------------------------------
+from app.config import secret_key
 
 ALGORITHM = "HS256"
-DEFAULT_ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days for hackathon/demo stability
-FALLBACK_SECRET_KEY = "salvus-production-hardened-jwt-secret-key-do-not-leak-or-share-32char"
+# Raising this number signs everyone out. Tokens from before v2 could be minted by anyone.
+TOKEN_VERSION = 2
+# Citizens keep access for a week so a long emergency never locks them out of their own report.
+CITIZEN_TOKEN_MINUTES = 60 * 24 * 7
+STAFF_TOKEN_MINUTES = 60 * 12
 
 
-def get_secret_key() -> str:
-    """Retrieve HMAC signing secret key from environment."""
-    key = os.getenv("SECRET_KEY", "").strip()
-    if not key:
-        return FALLBACK_SECRET_KEY
-    return key
+def token_minutes_for(role: UserRole) -> int:
+    return CITIZEN_TOKEN_MINUTES if role == UserRole.CITIZEN else STAFF_TOKEN_MINUTES
 
 
 # ---------------------------------------------------------------------------
@@ -63,6 +59,12 @@ class AuthenticatedUser(BaseModel):
     scoped_responder_id: str | None = Field(
         default=None, description="Optional responder UUID scope for responder operations"
     )
+    session_id: str | None = Field(
+        default=None, description="Login session; None for tokens issued to anonymous reporters"
+    )
+    credential_version: int = Field(
+        default=0, description="Account credential version this token was issued under"
+    )
 
     @property
     def is_authority(self) -> bool:
@@ -81,17 +83,6 @@ class AuthenticatedUser(BaseModel):
         return self.role == UserRole.SYSTEM
 
 
-class TokenResponse(BaseModel):
-    """Response payload for successful token issuance."""
-
-    access_token: str
-    token_type: str = "bearer"
-    role: UserRole
-    user_id: str
-    name: str
-    expires_in: int
-
-
 # ---------------------------------------------------------------------------
 # Token Operations
 # ---------------------------------------------------------------------------
@@ -104,17 +95,19 @@ def create_access_token(
     email: str | None = None,
     scoped_incident_id: str | None = None,
     scoped_responder_id: str | None = None,
+    session_id: str | None = None,
+    credential_version: int = 0,
     expires_delta: timedelta | None = None,
-    extra_claims: dict[str, Any] | None = None,
 ) -> str:
     """Issue a cryptographically signed HMAC-SHA256 JWT access token."""
     role_enum = role if isinstance(role, UserRole) else UserRole.from_str(role)
     display_name = name or f"{role_enum.value.capitalize()} User"
 
     now = datetime.now(UTC)
-    expire = now + (expires_delta or timedelta(minutes=DEFAULT_ACCESS_TOKEN_EXPIRE_MINUTES))
+    expire = now + (expires_delta or timedelta(minutes=token_minutes_for(role_enum)))
 
     to_encode: dict[str, Any] = {
+        "v": TOKEN_VERSION,
         "sub": user_id,
         "role": role_enum.value,
         "name": display_name,
@@ -130,11 +123,11 @@ def create_access_token(
     if scoped_responder_id:
         to_encode["responder_id"] = scoped_responder_id
 
-    if extra_claims:
-        to_encode.update(extra_claims)
+    if session_id:
+        to_encode["sid"] = session_id
+        to_encode["cv"] = credential_version
 
-    secret = get_secret_key()
-    return jwt.encode(to_encode, secret, algorithm=ALGORITHM)
+    return jwt.encode(to_encode, secret_key(), algorithm=ALGORITHM)
 
 
 def verify_access_token(token: str) -> AuthenticatedUser:
@@ -142,15 +135,19 @@ def verify_access_token(token: str) -> AuthenticatedUser:
 
     Raises jwt.PyJWTError (ExpiredSignatureError, InvalidTokenError, etc.) on failure.
     """
-    secret = get_secret_key()
-    payload = jwt.decode(token, secret, algorithms=[ALGORITHM])
+    payload = jwt.decode(token, secret_key(), algorithms=[ALGORITHM])
+    if payload.get("v") != TOKEN_VERSION:
+        raise jwt.InvalidTokenError("Token was issued by an older version.")
 
     user_id = payload.get("sub")
     if not user_id:
         raise jwt.InvalidTokenError("Missing 'sub' subject claim in token payload.")
 
     raw_role = payload.get("role", UserRole.CITIZEN.value)
-    role_enum = UserRole.from_str(raw_role)
+    try:
+        role_enum = UserRole.from_str(raw_role)
+    except ValueError as err:
+        raise jwt.InvalidTokenError(str(err)) from err
 
     return AuthenticatedUser(
         user_id=str(user_id),
@@ -159,4 +156,6 @@ def verify_access_token(token: str) -> AuthenticatedUser:
         email=payload.get("email"),
         scoped_incident_id=payload.get("incident_id"),
         scoped_responder_id=payload.get("responder_id"),
+        session_id=payload.get("sid"),
+        credential_version=payload.get("cv", 0),
     )

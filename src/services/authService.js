@@ -5,7 +5,7 @@
  * Uses the shared apiClient for automatic token attachment.
  */
 
-import { apiClient, setAuthToken, clearAuthToken, isHtmlPayload } from './api.js'
+import { apiClient, getAuthToken, setAuthToken, clearAuthToken, isHtmlPayload } from './api.js'
 
 /**
  * Safely parse claims from a JWT token client-side without external dependencies.
@@ -115,12 +115,22 @@ export const validateLoginResponse = (data) => {
  * @param {string} password - User password
  * @returns {Promise<{success: boolean, data?: Object, error?: Object}>}
  */
-export const loginUser = async (email, password) => {
+export const loginUser = (email, password) =>
+  startSession('/api/auth/login', { email: email.trim().toLowerCase(), password })
+
+/**
+ * Create a citizen account and sign in with it.
+ */
+export const registerUser = (fullName, email, password) =>
+  startSession('/api/auth/register', {
+    full_name: fullName.trim(),
+    email: email.trim().toLowerCase(),
+    password,
+  })
+
+const startSession = async (path, credentials) => {
   try {
-    const response = await apiClient.post('/api/auth/login', {
-      email: email.trim().toLowerCase(),
-      password,
-    })
+    const response = await apiClient.post(path, credentials)
 
     const validation = validateLoginResponse(response.data)
     if (!validation.isValid) {
@@ -292,9 +302,20 @@ export const fetchCurrentUser = async () => {
 }
 
 /**
- * Clear authentication state (client-side logout).
- * JWTs are stateless — this only removes the local token.
+ * Forget the local token, for example after the server has rejected it.
  */
 export const logoutUser = () => {
   clearAuthToken()
+}
+
+/**
+ * End the session on the server too, so a copied token stops working. Never blocks the sign-out:
+ * the token is read before the caller clears it.
+ */
+export const endServerSession = () => {
+  const token = getAuthToken()
+  if (!token) return Promise.resolve()
+  return apiClient
+    .post('/api/auth/logout', null, { headers: { Authorization: `Bearer ${token}` } })
+    .catch(() => {})
 }

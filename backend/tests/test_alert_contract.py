@@ -387,6 +387,7 @@ async def test_source_failure_health_telemetry():
 
 
 @pytest.mark.asyncio
+@pytest.mark.live
 async def test_area_safety_evaluation_with_authentic_sources():
     """Verify that Area Safety evaluation produces trustworthy outputs without fake data."""
     # When coordinates are None

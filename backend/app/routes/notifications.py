@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.auth.dependencies import get_current_user
 from app.auth.jwt_handler import AuthenticatedUser
 from app.db import get_database
+from app.errors import api_error
 from app.models.notification import (
     NotificationListResponse,
     NotificationResponse,
@@ -77,27 +78,11 @@ async def mark_notification_read(
             role=user.role,
         )
     except PermissionError as err:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "FORBIDDEN",
-                    "message": str(err),
-                },
-            },
-        ) from err
+        raise api_error(403, "FORBIDDEN", str(err)) from err
 
     if not updated:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "NOTIFICATION_NOT_FOUND",
-                    "message": f"No notification found with ID '{notification_id}'.",
-                },
-            },
+        raise api_error(
+            404, "NOTIFICATION_NOT_FOUND", f"No notification found with ID '{notification_id}'."
         )
 
     return updated

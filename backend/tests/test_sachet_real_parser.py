@@ -299,6 +299,7 @@ def test_11_specific_validation_known_mayurbhanj_record(adapter: SachetAdapter):
 # 12. Real Data Test: Live Endpoint
 # ===========================================================================
 @pytest.mark.asyncio
+@pytest.mark.live
 async def test_12_live_sachet_endpoint():
     """Verify live SACHET endpoint fetches and normalizes ~66-88 alerts (never 0)."""
     adapter = SachetAdapter()

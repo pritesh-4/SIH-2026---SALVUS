@@ -6,17 +6,18 @@ Run with:
 
 from __future__ import annotations
 
-import os
+import logging
 from contextlib import asynccontextmanager
 
 import socketio
-from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import config
 from app.db import close_database, init_database
+from app.db.seed import cleanup_legacy_demo_records, disable_demo_accounts, seed_database
 from app.middleware import (
     CorrelationIdMiddleware,
     PayloadLimitMiddleware,
@@ -41,48 +42,10 @@ from app.routes.routing import router as routing_router
 from app.routes.shelters import router as shelters_router
 from app.routes.simulation import router as simulation_router
 from app.routes.triage import router as triage_router
+from app.routes.users import router as users_router
+from app.services.user_service import bootstrap_admin
 
-load_dotenv()
-
-
-def get_cors_config() -> dict:
-    """Parse CORS configuration from environment with spec-compliant credentials handling."""
-    raw = os.getenv("CORS_ORIGIN", "").strip()
-    if not raw:
-        # Safe default when unset: local dev origins + regex for Vercel and Render deployments
-        origins = [
-            "http://localhost:5173",
-            "http://localhost:3000",
-            "http://localhost:4173",
-            "http://localhost:8000",
-            "http://127.0.0.1:5173",
-            "http://127.0.0.1:3000",
-            "http://127.0.0.1:4173",
-            "http://127.0.0.1:8000",
-        ]
-        return {
-            "allow_origins": origins,
-            "allow_origin_regex": r"https://.*(\.vercel\.app|\.onrender\.com)",
-            "allow_credentials": True,
-        }
-
-    origins = [item.strip() for item in raw.split(",") if item.strip()]
-    if "*" in origins or raw == "*":
-        return {
-            "allow_origins": ["*"],
-            "allow_origin_regex": None,
-            "allow_credentials": False,
-        }
-    return {
-        "allow_origins": origins,
-        "allow_origin_regex": None,
-        "allow_credentials": True,
-    }
-
-
-def get_cors_origins() -> list[str]:
-    """Parse comma-separated CORS origins from environment (backwards-compatibility helper)."""
-    return get_cors_config()["allow_origins"]
+logger = logging.getLogger("salvus")
 
 
 # ---------------------------------------------------------------------------
@@ -93,51 +56,20 @@ def get_cors_origins() -> list[str]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup / shutdown lifecycle manager."""
-    # --- Startup ---
-    print("[SALVUS] Starting up...")
+    config.validate_startup()
     db = await init_database()
 
-    # Always ensure authentication foundation exists for registered / demo accounts
-    from app.db.seed import (
-        cleanup_legacy_demo_records,
-        seed_auth_users,
-        seed_operational_dataset,
-    )
-
-    auth_counts = await seed_auth_users(db)
-
-    # Seed operational data only if AUTO_SEED is true
-    auto_seed = os.getenv("AUTO_SEED", "false").lower() in ("true", "1", "yes")
-    if auto_seed:
-        print("[SALVUS] AUTO_SEED=true: Seeding operational demo scenario into database...")
-        operational_counts = await seed_operational_dataset(db)
-        print(
-            f"[SEED] Seeded {operational_counts['incidents']} incidents, "
-            f"{operational_counts['responders']} responders, "
-            f"{operational_counts['shelters']} shelters, "
-            f"{auth_counts['citizen_profiles']} citizen profiles, "
-            f"{operational_counts['emergency_contacts']} emergency contacts, "
-            f"{auth_counts['users']} demo users."
-        )
+    if config.demo_mode():
+        logger.warning("DEMO_MODE is on: demo logins and simulation tools are available.")
+        await seed_database(db)
     else:
-        # In Live Mode (AUTO_SEED=false): Prune any leftover demo records from previous runs
-        cleaned = await cleanup_legacy_demo_records(db)
-        if (
-            cleaned["deleted_incidents"] > 0
-            or cleaned["deleted_responders"] > 0
-            or cleaned["deleted_shelters"] > 0
-        ):
-            print(
-                f"[SALVUS] Live Cleanup: Pruned {cleaned['deleted_incidents']} demo incidents, "
-                f"{cleaned['deleted_responders']} units, {cleaned['deleted_shelters']} shelters."
-            )
-        print("[SALVUS] Live Mode active (AUTO_SEED=false): Operational database clean.")
+        await disable_demo_accounts(db)
+        await cleanup_legacy_demo_records(db)
+    await bootstrap_admin(db)
 
-    print("[SALVUS] Backend ready for production traffic.")
+    logger.info("Salvus backend is ready.")
     yield
 
-    # --- Shutdown ---
-    print("[SALVUS] Shutting down...")
     await close_database()
 
 
@@ -159,12 +91,9 @@ app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(CorrelationIdMiddleware)
 
 # --- CORS ---
-cors_cfg = get_cors_config()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=cors_cfg["allow_origins"],
-    allow_origin_regex=cors_cfg["allow_origin_regex"],
-    allow_credentials=cors_cfg["allow_credentials"],
+    **config.cors_settings(),
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["X-Request-ID"],
@@ -193,6 +122,7 @@ app.include_router(shelters_router)
 
 app.include_router(simulation_router)
 app.include_router(triage_router)
+app.include_router(users_router)
 
 
 @app.get("/")

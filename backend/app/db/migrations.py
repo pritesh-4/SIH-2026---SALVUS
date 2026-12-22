@@ -1,10 +1,31 @@
-"""Database schema migrations for Salvus."""
+"""Database schema migrations for Salvus.
+
+Each migration runs once, in order, inside a transaction; the last one applied is recorded in
+SQLite's own `user_version`. To change the schema, append a function to MIGRATIONS. Never edit
+one that has already shipped.
+"""
+
+from __future__ import annotations
+
+import logging
 
 import aiosqlite
 
+logger = logging.getLogger("salvus.db")
 
-async def run_migrations(db: aiosqlite.Connection) -> None:
-    """Create tables and indexes if they do not exist."""
+
+async def _add_column(db: aiosqlite.Connection, table: str, column: str, definition: str) -> None:
+    """Add a column unless the table already has it."""
+    cursor = await db.execute(f"PRAGMA table_info({table})")
+    if column not in {row[1] for row in await cursor.fetchall()}:
+        await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
+async def _baseline(db: aiosqlite.Connection) -> None:
+    """Everything up to the first numbered version.
+
+    Uses IF NOT EXISTS because databases created before numbering already have these tables.
+    """
 
     # 0. Users Table (Authentication Foundation)
     await db.execute("""
@@ -144,32 +165,15 @@ async def run_migrations(db: aiosqlite.Connection) -> None:
     """)
 
     # Column migrations if table already existed without amenities or nearby_at
-    try:
-        await db.execute("ALTER TABLE shelters ADD COLUMN amenities TEXT NOT NULL DEFAULT '[]'")
-    except Exception:
-        pass  # Column already exists
+    await _add_column(db, "shelters", "amenities", "TEXT NOT NULL DEFAULT '[]'")
 
-    try:
-        await db.execute("ALTER TABLE assignments ADD COLUMN nearby_at TEXT")
-    except Exception:
-        pass  # Column already exists
+    await _add_column(db, "assignments", "nearby_at", "TEXT")
 
-    try:
-        await db.execute("ALTER TABLE incidents ADD COLUMN reporter_id TEXT")
-    except Exception:
-        pass  # Column already exists
+    await _add_column(db, "incidents", "reporter_id", "TEXT")
 
-    try:
-        await db.execute(
-            "ALTER TABLE incidents ADD COLUMN ai_state TEXT NOT NULL DEFAULT 'NOT_STARTED'"
-        )
-    except Exception:
-        pass  # Column already exists
+    await _add_column(db, "incidents", "ai_state", "TEXT NOT NULL DEFAULT 'NOT_STARTED'")
 
-    try:
-        await db.execute("ALTER TABLE incidents ADD COLUMN triage_hash TEXT")
-    except Exception:
-        pass  # Column already exists
+    await _add_column(db, "incidents", "triage_hash", "TEXT")
 
     # 7. Incident Attachments Table (Evidence Photos)
     await db.execute("""
@@ -192,10 +196,7 @@ async def run_migrations(db: aiosqlite.Connection) -> None:
         )
     """)
 
-    try:
-        await db.execute("ALTER TABLE incident_attachments ADD COLUMN thumbnail_url TEXT")
-    except Exception:
-        pass  # Column already exists
+    await _add_column(db, "incident_attachments", "thumbnail_url", "TEXT")
 
     # 8. Citizen Profiles Table (Real User Identity Foundation)
     await db.execute("""
@@ -218,15 +219,9 @@ async def run_migrations(db: aiosqlite.Connection) -> None:
         )
     """)
 
-    try:
-        await db.execute("ALTER TABLE citizen_profiles ADD COLUMN privacy_settings TEXT")
-    except Exception:
-        pass
+    await _add_column(db, "citizen_profiles", "privacy_settings", "TEXT")
 
-    try:
-        await db.execute("ALTER TABLE citizen_profiles ADD COLUMN medications_note TEXT")
-    except Exception:
-        pass
+    await _add_column(db, "citizen_profiles", "medications_note", "TEXT")
 
     # 9. Emergency Contacts Table (Emergency Readiness Layer)
     await db.execute("""
@@ -398,9 +393,35 @@ async def run_migrations(db: aiosqlite.Connection) -> None:
         "ON notification_deliveries(dedup_key) WHERE dedup_key IS NOT NULL"
     )
 
-    await db.commit()
-    print(
-        "[DB] Migrations complete with users, idempotency, concurrency locks, triage audit, "
-        "assignments, attachments, citizen profiles, emergency contacts, notifications, "
-        "and deliveries."
+
+async def _accounts(db: aiosqlite.Connection) -> None:
+    """Login sessions that can be ended, and responder accounts linked to a unit."""
+    await _add_column(db, "users", "credential_version", "INTEGER NOT NULL DEFAULT 0")
+    await _add_column(
+        db, "users", "responder_id", "TEXT REFERENCES responders(id) ON DELETE SET NULL"
     )
+    await db.execute("""
+        CREATE TABLE revoked_sessions (
+            session_id TEXT PRIMARY KEY,
+            expires_at TEXT NOT NULL
+        )
+    """)
+
+
+MIGRATIONS = [_baseline, _accounts]
+
+
+async def run_migrations(db: aiosqlite.Connection) -> None:
+    """Bring the database up to the newest version."""
+    cursor = await db.execute("PRAGMA user_version")
+    current = (await cursor.fetchone())[0]
+    for version, migrate in enumerate(MIGRATIONS[current:], start=current + 1):
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            await migrate(db)
+            await db.execute(f"PRAGMA user_version = {version}")
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
+        logger.info("Applied database migration %d (%s)", version, migrate.__name__.strip("_"))

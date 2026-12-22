@@ -42,4 +42,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').getcode() == 200 else 1)"
 
 # Start combined ASGI application (FastAPI REST API + Python-SocketIO server)
-CMD ["sh", "-c", "uvicorn app.main:combined_asgi_app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "uvicorn app.main:combined_asgi_app --host 0.0.0.0 --port ${PORT:-8000}"]

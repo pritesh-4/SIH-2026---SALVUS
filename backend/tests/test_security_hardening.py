@@ -94,25 +94,14 @@ def test_jwt_forged_signature_rejection():
 
 
 @pytest.mark.asyncio
-async def test_auth_token_issuance_and_me_endpoint(anon_client):
-    """Verify /api/auth/token generates valid tokens and /api/auth/me verifies profile."""
-    # 1. Anonymous GET /api/auth/me -> 401
+async def test_me_endpoint(anon_client):
+    """Verify /api/auth/me rejects anonymous callers and describes authenticated ones."""
     me_anon = await anon_client.get("/api/auth/me")
     assert me_anon.status_code == 401
     assert me_anon.json()["detail"]["error"]["code"] == "UNAUTHORIZED"
 
-    # 2. Request an authority token
-    token_res = await anon_client.post(
-        "/api/auth/token",
-        json={"role": "AUTHORITY", "name": "Chief Dispatcher"},
-    )
-    assert token_res.status_code == 200
-    token_data = token_res.json()
-    assert "access_token" in token_data
-    assert token_data["role"] == "AUTHORITY"
-
-    # 3. Authenticated GET /api/auth/me
-    auth_headers = {"Authorization": f"Bearer {token_data['access_token']}"}
+    token = create_access_token("auth-01", UserRole.AUTHORITY, name="Chief Dispatcher")
+    auth_headers = {"Authorization": f"Bearer {token}"}
     me_auth = await anon_client.get("/api/auth/me", headers=auth_headers)
     assert me_auth.status_code == 200
     profile = me_auth.json()
@@ -298,7 +287,7 @@ async def test_actor_spoofing_prevented(anon_client):
 @pytest.mark.asyncio
 async def test_citizen_data_isolation_and_ownership(anon_client):
     """Verify citizen privacy: unredacted view of own incident, 403 on cross-incident viewing,
-    redacted public view, and cancellation ownership.
+    no public view, and cancellation ownership.
     """
     # 1. Citizen creates an incident
     create_res = await anon_client.post(
@@ -327,11 +316,9 @@ async def test_citizen_data_isolation_and_ownership(anon_client):
     assert owner_get.json()["data"]["reporter_name"] == "Private Citizen Aditi"
     assert owner_get.json()["data"]["reporter_phone"] == "+91-98765-43210"
 
-    # 3. Unauthenticated/Anonymous fetches incident: PII redacted
+    # 3. Anonymous callers cannot read it at all
     anon_get = await anon_client.get(f"/api/incidents/{inc_id}")
-    assert anon_get.status_code == 200
-    assert anon_get.json()["data"]["reporter_name"] == "Private C."
-    assert anon_get.json()["data"]["reporter_phone"] is None
+    assert anon_get.status_code == 401
 
     # 4. Another citizen attempts to fetch incident: 403 Forbidden
     other_citizen_token = create_access_token(
@@ -426,7 +413,7 @@ async def test_socketio_authorities_room_protection():
         # Must emit error event
         assert mock_emit.called
         assert mock_emit.call_args[0][0] == "error"
-        assert mock_emit.call_args[0][1]["code"] == "FORBIDDEN"
+        assert mock_emit.call_args[0][1]["code"] == "UNAUTHORIZED"
 
     # 2. Citizen client session
     with (

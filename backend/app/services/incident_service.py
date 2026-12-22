@@ -12,6 +12,8 @@ from datetime import UTC, datetime, timedelta
 
 import aiosqlite
 
+from app.auth.access import can_view_incident
+from app.auth.jwt_handler import AuthenticatedUser
 from app.models import (
     AITriageAssessment,
     IncidentAttachmentResponse,
@@ -207,6 +209,17 @@ async def save_ai_triage_assessment(
     await db.commit()
 
 
+async def _find_active_sos(db: aiosqlite.Connection, reporter_id: str | None) -> str | None:
+    """ID of this reporter's SOS that is still open, if any."""
+    cursor = await db.execute(
+        "SELECT id FROM incidents WHERE reporter_id = ? AND is_sos = 1 "
+        "AND status NOT IN ('RESOLVED', 'CANCELLED') ORDER BY created_at DESC LIMIT 1",
+        (reporter_id,),
+    )
+    row = await cursor.fetchone()
+    return row["id"] if row else None
+
+
 async def create_incident(
     db: aiosqlite.Connection,
     payload: IncidentCreate,
@@ -232,59 +245,29 @@ async def create_incident(
             if existing:
                 return existing
 
-    # 2. Check active non-terminal citizen SOS invariant
-    if payload.is_sos:
-        check_clauses = []
-        check_params = []
-        if reporter_id:
-            check_clauses.append("reporter_id = ?")
-            check_params.append(reporter_id)
-        if payload.reporter_phone:
-            check_clauses.append("(reporter_phone IS NOT NULL AND reporter_phone = ?)")
-            check_params.append(payload.reporter_phone)
+    # 2. One active SOS per reporter: pressing the button again returns the same emergency.
+    # Phone numbers are not used to match, because anyone can type someone else's.
+    active_sos_id = await _find_active_sos(db, reporter_id) if payload.is_sos else None
+    if active_sos_id:
+        if effective_idempotency_key:
+            await db.execute(
+                "INSERT OR IGNORE INTO idempotency_keys "
+                "(key, resource_type, resource_id, created_at) VALUES (?, 'incident', ?, ?)",
+                (effective_idempotency_key, active_sos_id, now),
+            )
+            await db.commit()
+        return await get_incident_by_id(db, active_sos_id)
 
-        if check_clauses:
-            query = f"""
-                SELECT id FROM incidents
-                WHERE ({" OR ".join(check_clauses)})
-                  AND is_sos = 1
-                  AND status NOT IN ('RESOLVED', 'CANCELLED')
-                ORDER BY created_at DESC LIMIT 1
-            """
-            cursor = await db.execute(query, tuple(check_params))
-            active_sos_row = await cursor.fetchone()
-            if active_sos_row:
-                existing_sos = await get_incident_by_id(db, active_sos_row["id"])
-                if existing_sos:
-                    # Associate this idempotency key with the existing active SOS if provided
-                    if effective_idempotency_key:
-                        try:
-                            await db.execute(
-                                """
-                                INSERT OR IGNORE INTO idempotency_keys
-                                    (key, resource_type, resource_id, request_payload, created_at)
-                                VALUES (?, 'incident', ?, ?, ?)
-                                """,
-                                (
-                                    effective_idempotency_key,
-                                    existing_sos.id,
-                                    payload.model_dump_json(),
-                                    now,
-                                ),
-                            )
-                            await db.commit()
-                        except Exception:
-                            pass
-                    return existing_sos
-
-    # 3. Near-simultaneous duplicate check (temporal/spatial fingerprint)
+    # 3. The same person sending the same report twice within seconds is a double tap
     cursor = await db.execute(
         """
         SELECT id FROM incidents
-        WHERE type = ? AND description = ? AND latitude = ? AND longitude = ? AND created_at >= ?
+        WHERE reporter_id = ? AND type = ? AND description = ?
+          AND latitude = ? AND longitude = ? AND created_at >= ?
         LIMIT 1
         """,
         (
+            reporter_id,
             payload.type.value,
             payload.description,
             payload.latitude,
@@ -294,9 +277,7 @@ async def create_incident(
     )
     duplicate_row = await cursor.fetchone()
     if duplicate_row:
-        existing = await get_incident_by_id(db, duplicate_row["id"])
-        if existing:
-            return existing
+        return await get_incident_by_id(db, duplicate_row["id"])
 
     incident_id = str(uuid.uuid4())
     ticket_id = await _next_ticket_id(db)
@@ -376,31 +357,9 @@ async def create_incident(
                 if race_existing:
                     return race_existing
 
-        # Handle concurrent race condition for active citizen SOS invariant
-        if payload.is_sos:
-            check_clauses = []
-            check_params = []
-            if reporter_id:
-                check_clauses.append("reporter_id = ?")
-                check_params.append(reporter_id)
-            if payload.reporter_phone:
-                check_clauses.append("(reporter_phone IS NOT NULL AND reporter_phone = ?)")
-                check_params.append(payload.reporter_phone)
-
-            if check_clauses:
-                query = f"""
-                    SELECT id FROM incidents
-                    WHERE ({" OR ".join(check_clauses)})
-                      AND is_sos = 1
-                      AND status NOT IN ('RESOLVED', 'CANCELLED')
-                    ORDER BY created_at DESC LIMIT 1
-                """
-                cursor = await db.execute(query, tuple(check_params))
-                race_sos_row = await cursor.fetchone()
-                if race_sos_row:
-                    race_sos = await get_incident_by_id(db, race_sos_row["id"])
-                    if race_sos:
-                        return race_sos
+        active_sos_id = await _find_active_sos(db, reporter_id) if payload.is_sos else None
+        if active_sos_id:
+            return await get_incident_by_id(db, active_sos_id)
         raise
 
     # Fetch and return the created incident immediately (critical-path completed)
@@ -718,76 +677,41 @@ async def reset_demo_database(db: aiosqlite.Connection) -> None:
 
 async def get_active_incident_for_user(
     db: aiosqlite.Connection,
-    user=None,
+    user: AuthenticatedUser | None = None,
     incident_id: str | None = None,
 ) -> tuple[IncidentResponse | None, ResponderResponse | None, bool]:
-    """Retrieve authoritative active incident for an authenticated citizen or hint.
+    """Find the caller's current emergency as (incident, responder, is_terminal).
 
-    Returns:
-        (incident, responder, is_terminal)
+    `incident_id` is only a hint: it is ignored unless the caller may see that incident.
     """
-    from app.services.assignment_service import get_assignments_for_incident
+    from app.services.assignment_service import get_active_assignment_for_incident
     from app.services.responder_service import get_responder_by_id
 
-    matched_incident: IncidentResponse | None = None
-
-    # 1. If explicit incident_id hint is passed, check it first
-    if incident_id:
-        cand = await get_incident_by_id(db, incident_id)
-        if cand:
-            # Check ownership bounds if user is a citizen
-            if user and hasattr(user, "is_citizen") and user.is_citizen:
-                is_owner = (
-                    cand.id == getattr(user, "scoped_incident_id", None)
-                    or (
-                        cand.reporter_id is not None
-                        and cand.reporter_id == getattr(user, "user_id", None)
-                    )
-                    or getattr(user, "scoped_incident_id", None) is None
-                )
-                if is_owner:
-                    matched_incident = cand
-            else:
-                matched_incident = cand
-
-    # 2. If no incident found by explicit ID, query by user's identity
-    if not matched_incident and user:
-        scoped_id = getattr(user, "scoped_incident_id", None)
-        if scoped_id:
-            scoped_inc = await get_incident_by_id(db, scoped_id)
-            if scoped_inc:
-                matched_incident = scoped_inc
-
-        user_id = getattr(user, "user_id", None)
-        if not matched_incident and user_id:
-            cursor = await db.execute(
-                """
-                SELECT id FROM incidents
-                WHERE reporter_id = ? AND status NOT IN ('RESOLVED', 'CANCELLED')
-                ORDER BY created_at DESC LIMIT 1
-                """,
-                (user_id,),
-            )
-            row = await cursor.fetchone()
-            if row:
-                matched_incident = await get_incident_by_id(db, row["id"])
-
-    if not matched_incident:
+    if user is None:
         return (None, None, False)
 
-    # 3. Check if matched incident is in a terminal state
-    if matched_incident.status in (IncidentStatus.RESOLVED.value, IncidentStatus.CANCELLED.value):
-        return (matched_incident, None, True)
+    hinted = await get_incident_by_id(db, incident_id) if incident_id else None
+    if hinted and not await can_view_incident(db, user, hinted):
+        hinted = None
 
-    # 4. Fetch active responder assignment if present
-    responder: ResponderResponse | None = None
-    assignments = await get_assignments_for_incident(db, matched_incident.id)
-    if assignments:
-        active_assign = next(
-            (a for a in assignments if a.status in ("ASSIGNED", "EN_ROUTE", "NEARBY", "ON_SCENE")),
-            None,
+    incident = hinted
+    if incident is None:
+        cursor = await db.execute(
+            """
+            SELECT id FROM incidents
+            WHERE (reporter_id = ? AND status NOT IN ('RESOLVED', 'CANCELLED')) OR id = ?
+            ORDER BY status IN ('RESOLVED', 'CANCELLED'), created_at DESC LIMIT 1
+            """,
+            (user.user_id, user.scoped_incident_id),
         )
-        if active_assign:
-            responder = await get_responder_by_id(db, active_assign.responder_id)
+        row = await cursor.fetchone()
+        incident = await get_incident_by_id(db, row["id"]) if row else None
 
-    return (matched_incident, responder, False)
+    if incident is None:
+        return (None, None, False)
+    if is_terminal(incident.status):
+        return (incident, None, True)
+
+    assignment = await get_active_assignment_for_incident(db, incident.id)
+    responder = await get_responder_by_id(db, assignment.responder_id) if assignment else None
+    return (incident, responder, False)

@@ -60,12 +60,12 @@ async def test_structured_error_response_on_not_found():
     """Verify that 404 errors adhere to the structured Salvus error taxonomy."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/api/incidents/nonexistent-incident-id-99999")
+        response = await client.get("/api/shelters/nonexistent-shelter")
         assert response.status_code == 404
         data = response.json()
         assert data["success"] is False
         assert "error" in data
-        assert data["error"]["code"] in ("NOT_FOUND", "INCIDENT_NOT_FOUND")
+        assert data["error"]["code"] in ("NOT_FOUND", "SHELTER_NOT_FOUND")
         assert "message" in data["error"]
         assert "request_id" in data
         assert data["request_id"].startswith("req-")

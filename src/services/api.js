@@ -96,23 +96,6 @@ export const setAuthToken = (token) => {
 
 export const clearAuthToken = () => setAuthToken(null)
 
-export const fetchRoleToken = async (role = 'AUTHORITY', name = null) => {
-  try {
-    const res = await axios.post(
-      `${API_BASE_URL}/api/auth/token`,
-      { role, name },
-      { headers: { 'Content-Type': 'application/json' }, timeout: 5000 }
-    )
-    if (res.data?.access_token) {
-      setAuthToken(res.data.access_token)
-      return res.data.access_token
-    }
-  } catch (err) {
-    console.warn('[Salvus Auth] Failed to fetch role token from server:', err.message)
-  }
-  return null
-}
-
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 10000,
@@ -158,7 +141,7 @@ apiClient.interceptors.response.use(
     if (
       error.response?.status === 401 &&
       typeof window !== 'undefined' &&
-      !error.config?.url?.includes('/api/auth/login')
+      !/\/api\/auth\/(login|register|logout)/.test(error.config?.url || '')
     ) {
       // Dispatch custom event for AuthContext to handle logout/redirect
       window.dispatchEvent(new CustomEvent('salvus:auth:unauthorized'))
@@ -166,6 +149,18 @@ apiClient.interceptors.response.use(
     return Promise.reject(error)
   }
 )
+
+/**
+ * Whether the server offers the public demo accounts. False when it cannot be reached.
+ */
+export const fetchDemoMode = async () => {
+  try {
+    const { data } = await apiClient.get('/health')
+    return data?.demo_mode === true
+  } catch {
+    return false
+  }
+}
 
 /**
  * Standardize error extraction across all API operations with taxonomy and retryability.

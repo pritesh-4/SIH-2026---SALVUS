@@ -1,22 +1,24 @@
-"""Authentication and token issuance REST API routes for Salvus."""
+"""Registration, login, logout and the caller's own account."""
 
 from __future__ import annotations
 
-import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Request
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from app.auth.dependencies import get_current_user
-from app.auth.jwt_handler import (
-    DEFAULT_ACCESS_TOKEN_EXPIRE_MINUTES,
-    AuthenticatedUser,
-    TokenResponse,
-    UserRole,
-    create_access_token,
-)
+from app.auth.jwt_handler import AuthenticatedUser, UserRole
 from app.db import get_database
-from app.services.user_service import authenticate_user
+from app.errors import api_error
+from app.realtime.socket_manager import disconnect_user
+from app.security.rate_limiter import (
+    client_address,
+    failed_logins_by_account,
+    failed_logins_by_address,
+    registrations,
+)
+from app.services import user_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -26,6 +28,22 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 # ---------------------------------------------------------------------------
 
 
+def _fits_bcrypt(password: str) -> str:
+    if len(password.encode("utf-8")) > 72:
+        raise ValueError("Password is too long (72 bytes at most).")
+    return password
+
+
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    ),
+]
+NewPassword = Annotated[str, Field(min_length=10), AfterValidator(_fits_bcrypt)]
+FullName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
 class LoginRequest(BaseModel):
     """Credential-based login request."""
 
@@ -33,20 +51,17 @@ class LoginRequest(BaseModel):
     password: str = Field(description="User password")
 
 
-class TokenIssueRequest(BaseModel):
-    """Request payload to issue a signed JWT token (dev/demo only)."""
+class RegisterRequest(BaseModel):
+    """Citizen sign-up. Other roles are created by an authority through /api/users."""
 
-    role: str = Field(
-        default="AUTHORITY", description="Target role: CITIZEN, AUTHORITY, RESPONDER, SYSTEM"
-    )
-    user_id: str | None = Field(default=None, description="Optional custom user identity ID")
-    name: str | None = Field(default=None, description="Human-readable actor name")
-    scoped_incident_id: str | None = Field(
-        default=None, description="Scope token to specific incident"
-    )
-    scoped_responder_id: str | None = Field(
-        default=None, description="Scope token to specific responder unit"
-    )
+    email: Email
+    password: NewPassword
+    full_name: FullName
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: NewPassword
 
 
 class LoginUserResponse(BaseModel):
@@ -59,7 +74,7 @@ class LoginUserResponse(BaseModel):
 
 
 class LoginResponse(BaseModel):
-    """Response payload for successful credential-based login."""
+    """Response payload for a new login session."""
 
     access_token: str
     token_type: str = "bearer"
@@ -116,110 +131,95 @@ def _get_permissions_for_role(role: UserRole) -> list[str]:
     return []
 
 
+async def _login_response(db, user: dict) -> LoginResponse:
+    token, expires_in = await user_service.start_session(db, user)
+    return LoginResponse(
+        access_token=token,
+        user=LoginUserResponse(
+            id=user["id"], email=user["email"], full_name=user["full_name"], role=user["role"]
+        ),
+        expires_in=expires_in,
+    )
+
+
 # ---------------------------------------------------------------------------
-# Credential-Based Login (Phase 1 Auth Foundation)
+# Endpoints
 # ---------------------------------------------------------------------------
+
+
+@router.post("/register", status_code=201, response_model=LoginResponse)
+async def register(payload: RegisterRequest, request: Request):
+    """Create a citizen account and log it in."""
+    registrations.check_rate_limit(client_address(request))
+    db = await get_database()
+    try:
+        user = await user_service.create_user(
+            db, email=payload.email, password=payload.password, full_name=payload.full_name
+        )
+    except user_service.EmailTakenError as e:
+        raise api_error(
+            409, "EMAIL_TAKEN", "An account with this email address already exists."
+        ) from e
+    return await _login_response(db, user)
 
 
 @router.post("/login", response_model=LoginResponse)
-async def login(payload: LoginRequest):
-    """Authenticate with email and password credentials.
+async def login(payload: LoginRequest, request: Request):
+    """Authenticate with email and password.
 
-    Returns a signed JWT access token and user identity on success.
-    Returns 401 with a generic error message on any authentication failure.
+    Every failure returns the same 401, so it does not reveal which emails have accounts.
     """
+    address = client_address(request)
+    account = user_service.normalize_email(payload.email)
+    failed_logins_by_address.ensure_allowed(address)
+    failed_logins_by_account.ensure_allowed(account)
+
     db = await get_database()
-    user = await authenticate_user(db, payload.email, payload.password)
-
+    user = await user_service.authenticate_user(db, payload.email, payload.password)
     if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "AUTHENTICATION_FAILED",
-                    "message": "Invalid email or password.",
-                },
-            },
-            headers={"WWW-Authenticate": "Bearer"},
+        failed_logins_by_address.record(address)
+        failed_logins_by_account.record(account)
+        raise api_error(
+            401,
+            "AUTHENTICATION_FAILED",
+            "Invalid email or password.",
+            {"WWW-Authenticate": "Bearer"},
         )
+    return await _login_response(db, user)
 
-    role_enum = UserRole.from_str(user["role"])
 
-    token = create_access_token(
-        user_id=user["id"],
-        role=role_enum,
-        name=user["full_name"],
-        email=user["email"],
+@router.post("/logout")
+async def logout(user: AuthenticatedUser = Depends(get_current_user)):
+    """End this login session. Other devices stay signed in."""
+    db = await get_database()
+    await user_service.end_session(db, user)
+    return {"success": True}
+
+
+@router.post("/change-password", response_model=LoginResponse)
+async def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Set a new password, sign out every session, and return a fresh token for this one."""
+    address = client_address(request)
+    failed_logins_by_address.ensure_allowed(address)
+    db = await get_database()
+    account = (
+        await user_service.authenticate_user(db, user.email, payload.current_password)
+        if user.email
+        else None
     )
-
-    return LoginResponse(
-        access_token=token,
-        token_type="bearer",
-        user=LoginUserResponse(
-            id=user["id"],
-            email=user["email"],
-            full_name=user["full_name"],
-            role=user["role"],
-        ),
-        expires_in=DEFAULT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Token Issuance (Dev / Demo / Test backward compatibility)
-# ---------------------------------------------------------------------------
-
-
-@router.post("/token", response_model=TokenResponse)
-async def issue_token(payload: TokenIssueRequest):
-    """Issue a cryptographically signed HMAC-SHA256 JWT access token for a role."""
-    role_enum = UserRole.from_str(payload.role)
-    user_id = payload.user_id or f"{role_enum.value.lower()}-{uuid.uuid4().hex[:8]}"
-
-    default_names = {
-        UserRole.AUTHORITY: "Duty Dispatcher",
-        UserRole.RESPONDER: "NDRF Rescue Leader",
-        UserRole.CITIZEN: "Citizen User",
-        UserRole.SYSTEM: "Salvus Background Engine",
-    }
-    display_name = payload.name or default_names.get(role_enum, "User")
-
-    token = create_access_token(
-        user_id=user_id,
-        role=role_enum,
-        name=display_name,
-        scoped_incident_id=payload.scoped_incident_id,
-        scoped_responder_id=payload.scoped_responder_id,
-    )
-
-    return TokenResponse(
-        access_token=token,
-        token_type="bearer",
-        role=role_enum,
-        user_id=user_id,
-        name=display_name,
-        expires_in=DEFAULT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-    )
-
-
-@router.post("/demo-token", response_model=TokenResponse)
-async def issue_demo_token(role: str = "AUTHORITY"):
-    """Quick helper for demo environments to mint valid role tokens."""
-    return await issue_token(TokenIssueRequest(role=role))
-
-
-# ---------------------------------------------------------------------------
-# Current User Profile
-# ---------------------------------------------------------------------------
+    if not account:
+        failed_logins_by_address.record(address)
+        raise api_error(400, "WRONG_PASSWORD", "The current password is not correct.")
+    account = await user_service.update_user(db, account["id"], password=payload.new_password)
+    await disconnect_user(account["id"])
+    return await _login_response(db, account)
 
 
 @router.get("/me", response_model=UserProfileResponse)
 async def get_current_user_profile(user: AuthenticatedUser = Depends(get_current_user)):
     """Retrieve verified profile, role claims, and granted permissions of the caller."""
-    perms = _get_permissions_for_role(user.role)
-    return UserProfileResponse(
-        success=True,
-        user=user,
-        permissions=perms,
-    )
+    return UserProfileResponse(user=user, permissions=_get_permissions_for_role(user.role))

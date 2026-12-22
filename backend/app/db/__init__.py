@@ -1,8 +1,11 @@
 """Database connection manager for SQLite via aiosqlite."""
 
+import logging
 import os
 
 import aiosqlite
+
+logger = logging.getLogger("salvus.db")
 
 DEFAULT_DATABASE_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data"
@@ -57,7 +60,7 @@ async def init_database(db_path: str | None = None) -> aiosqlite.Connection:
 
     await run_migrations(_db_connection)
 
-    print(f"[DB] SQLite database initialized at: {os.path.abspath(path)}")
+    logger.info(f"[DB] SQLite database initialized at: {os.path.abspath(path)}")
     return _db_connection
 
 
@@ -67,4 +70,4 @@ async def close_database() -> None:
     if _db_connection:
         await _db_connection.close()
         _db_connection = None
-        print("[DB] Database connection closed.")
+        logger.info("[DB] Database connection closed.")

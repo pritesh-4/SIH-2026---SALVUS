@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from app import config
 from app.db import get_database
 
 router = APIRouter()
@@ -50,6 +51,7 @@ async def health_check():
         "service": "Salvus API",
         "version": "0.1.0",
         "environment": env,
+        "demo_mode": config.demo_mode(),
         "database": db_status,
         "components": {
             "database": db_status,

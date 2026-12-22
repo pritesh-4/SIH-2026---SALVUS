@@ -81,13 +81,18 @@ PORT=8000
 HOST=0.0.0.0
 CORS_ORIGIN=https://salvus.vercel.app,http://localhost:5173
 DATABASE_PATH=data/salvus.db
-AUTO_SEED=true
+DEMO_MODE=false
+CLIENT_IP_HEADER=CF-Connecting-IP
 OSRM_BASE_URL=https://router.project-osrm.org
 
 # Optional AI Triage Keys:
 GEMINI_API_KEY=your_gemini_api_key_here
 GROQ_API_KEY=your_groq_api_key_here
-SECRET_KEY=generate_random_32_char_string
+SECRET_KEY=generate_random_string_of_32_or_more_characters
+
+# First authority login, created once if the database has none:
+BOOTSTRAP_ADMIN_EMAIL=you@your-agency.example
+BOOTSTRAP_ADMIN_PASSWORD=ten_or_more_characters
 ```
 
 ---
@@ -135,7 +140,7 @@ Salvus utilizes SQLite in Write-Ahead Logging (`WAL`) mode. Understanding the st
 ### Option A: Render Free Tier (Ephemeral Storage)
 
 - **Disk Nature:** Ephemeral container disk. Files stored at `data/salvus.db` reset whenever the container spins down due to inactivity or redeployment.
-- **Auto-Seeding Safeguard:** When `AUTO_SEED=true`, the backend detects a clean/empty database on boot and automatically populates active Kolkata disaster response infrastructure (NDRF Unit 4, Salt Lake Stadium Shelter, active flood distress beacons).
+- **Consequence:** every report and every account except the bootstrap administrator is lost on a restart. Use this tier for demonstrations only, with `DEMO_MODE=true` to load sample data on each start.
 
 ### Option B: Render Starter Tier (Persistent Disk)
 

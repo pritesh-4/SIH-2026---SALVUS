@@ -12,8 +12,9 @@ Endpoints:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
+from app.errors import api_error
 from app.models import (
     RouteProfile,
     RouteRequest,
@@ -63,27 +64,9 @@ async def _handle_route_calc(
         )
         return RouteSingleResponse(data=route)
     except ValueError as ve:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INVALID_COORDINATES",
-                    "message": str(ve),
-                },
-            },
-        ) from ve
+        raise api_error(422, "INVALID_COORDINATES", str(ve)) from ve
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "ROUTE_UNAVAILABLE",
-                    "message": f"Failed to compute route: {str(e)}",
-                },
-            },
-        ) from e
+        raise api_error(500, "ROUTE_UNAVAILABLE", f"Failed to compute route: {str(e)}") from e
 
 
 @router.get("/api/routing/route", response_model=RouteSingleResponse)
@@ -109,16 +92,7 @@ async def get_route_query(
         o_lat, o_lon = _parse_coord_param(origin_lat, resolved_origin_lon, origin, "origin")
         d_lat, d_lon = _parse_coord_param(dest_lat, resolved_dest_lon, destination, "destination")
     except ValueError as err:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INVALID_COORDINATES",
-                    "message": str(err),
-                },
-            },
-        ) from err
+        raise api_error(422, "INVALID_COORDINATES", str(err)) from err
 
     return await _handle_route_calc(o_lat, o_lon, d_lat, d_lon, profile)
 

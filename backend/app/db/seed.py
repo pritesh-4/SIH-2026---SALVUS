@@ -1,10 +1,13 @@
 """Seed data for demo/development — Kolkata flood scenario matching frontend mocks."""
 
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 
 from app.auth.password import hash_password, verify_password
+
+logger = logging.getLogger("salvus.db")
 
 DEMO_USER_CREDENTIALS = {
     "citizen@salvus.demo": "Salvus@Citizen2026",
@@ -406,6 +409,25 @@ async def seed_auth_users(db) -> dict:
     }
 
 
+async def disable_demo_accounts(db) -> None:
+    """Lock the demo logins, whose passwords are public in the repository, and end their sessions.
+
+    An account whose password was changed is no longer a public login, so it is left alone.
+    """
+    for email, password in DEMO_USER_CREDENTIALS.items():
+        cursor = await db.execute(
+            "SELECT id, password_hash FROM users WHERE email = ? AND is_active = 1", (email,)
+        )
+        row = await cursor.fetchone()
+        if row and verify_password(password, row["password_hash"]):
+            await db.execute(
+                "UPDATE users SET is_active = 0, credential_version = credential_version + 1, "
+                "updated_at = ? WHERE id = ?",
+                (datetime.now(UTC).isoformat(), row["id"]),
+            )
+    await db.commit()
+
+
 async def seed_operational_dataset(db) -> dict:
     """Insert seed incidents, responders, shelters, and emergency contacts for demo scenarios."""
     now = datetime.now(UTC).isoformat()
@@ -669,7 +691,7 @@ async def seed_database(db) -> dict:
     auth_counts = await seed_auth_users(db)
     operational_counts = await seed_operational_dataset(db)
 
-    print(
+    logger.info(
         f"[SEED] Seeded {operational_counts['incidents']} incidents, "
         f"{operational_counts['responders']} responders, "
         f"{operational_counts['shelters']} shelters, "

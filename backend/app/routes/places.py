@@ -16,9 +16,10 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
 from app.db import get_database
+from app.errors import api_error
 from app.models import (
     PlaceCategory,
     PlaceFreshness,
@@ -64,30 +65,16 @@ async def get_nearby_places_endpoint(
     """
     target_lon = lon if lon is not None else lng
     if target_lon is None:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "MISSING_COORDINATES",
-                    "message": "Missing required longitude (provide 'lon' or 'lng' parameter)",
-                },
-            },
+        raise api_error(
+            422,
+            "MISSING_COORDINATES",
+            "Missing required longitude (provide 'lon' or 'lng' parameter)",
         )
 
     try:
         validate_coordinates(lat, target_lon)
     except ValueError as ve:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "INVALID_COORDINATES",
-                    "message": str(ve),
-                },
-            },
-        ) from ve
+        raise api_error(422, "INVALID_COORDINATES", str(ve)) from ve
 
     # Resolve radius (strict 10km ceiling)
     if radius_km is not None:
@@ -162,16 +149,7 @@ async def get_place_route_endpoint(
 
         sh = await shelter_service.get_shelter_by_id(db, shelter_raw_id)
         if not sh:
-            raise HTTPException(
-                status_code=404,
-                detail={
-                    "success": False,
-                    "error": {
-                        "code": "SHELTER_NOT_FOUND",
-                        "message": f"Verified shelter '{place_id}' not found.",
-                    },
-                },
-            )
+            raise api_error(404, "SHELTER_NOT_FOUND", f"Verified shelter '{place_id}' not found.")
 
         dist_km = places_service.haversine_distance_km(
             origin_lat, origin_lon, sh.latitude, sh.longitude
@@ -213,15 +191,8 @@ async def get_place_route_endpoint(
     )
     target_place = next((p for p in places if p.id == place_id), None)
     if not target_place:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "PLACE_NOT_FOUND",
-                    "message": f"Place '{place_id}' not found within nearby radius.",
-                },
-            },
+        raise api_error(
+            404, "PLACE_NOT_FOUND", f"Place '{place_id}' not found within nearby radius."
         )
 
     return await places_service.get_place_route(
@@ -243,14 +214,7 @@ async def reverse_geocode_endpoint(
     """Reverse geocode coordinates into a human-readable area / neighborhood / city."""
     target_lon = lon if lon is not None else lng
     if target_lon is None:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "success": False,
-                "error": {
-                    "code": "MISSING_LONGITUDE",
-                    "message": "Longitude query parameter ('lon' or 'lng') is required.",
-                },
-            },
+        raise api_error(
+            422, "MISSING_LONGITUDE", "Longitude query parameter ('lon' or 'lng') is required."
         )
     return await places_service.reverse_geocode(lat=lat, lon=target_lon)

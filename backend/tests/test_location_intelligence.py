@@ -201,6 +201,7 @@ async def test_evaluate_area_safety_no_data_on_telemetry_failure():
 
 
 @pytest.mark.asyncio
+@pytest.mark.live
 async def test_area_safety_rest_api_endpoint(test_db):
     """Test GET /api/hazards/area-status REST API."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
