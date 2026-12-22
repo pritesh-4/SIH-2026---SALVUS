@@ -3,6 +3,7 @@ import { useOutletContext } from 'react-router-dom'
 import { PortalPage } from '../components/common/PortalPage'
 import { UnitTable } from '../components/authority/UnitTable'
 import { FormDialog } from '../components/common/FormDialog'
+import { WithSideMap } from '../components/common/SideMap'
 import { Button, EmptyState, LoadingState } from '../components/ui'
 import { UNIT_FIELDS } from '../features/authority/records'
 import { useUrlFilters } from '../hooks/useUrlFilters'
@@ -31,12 +32,19 @@ export const AuthorityUnits = () => {
     )
   } else {
     content = (
-      <UnitTable
-        units={units}
-        filters={filters}
-        onEdit={setEditing}
-        onUpdateStatus={fleet.updateStatus}
-      />
+      <WithSideMap
+        label="Map of your units. The table holds the same units."
+        center={null}
+        responders={fleet.responderMapPoints}
+        fitPoints={fleet.responderMapPoints.map(({ lat, lng }) => [lat, lng])}
+      >
+        <UnitTable
+          units={units}
+          filters={filters}
+          onEdit={setEditing}
+          onUpdateStatus={fleet.updateStatus}
+        />
+      </WithSideMap>
     )
   }
 

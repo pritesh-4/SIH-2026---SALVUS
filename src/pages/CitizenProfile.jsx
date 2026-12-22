@@ -61,8 +61,8 @@ const CitizenProfile = () => {
           change it when you are online.
         </Alert>
       )}
-      <div className="grid gap-4 md:grid-cols-5 md:gap-6">
-        <div className="space-y-4 md:col-span-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+        <div className="space-y-4">
           <PersonSection
             profile={profile}
             isReadOnly={isReadOnly}
@@ -73,6 +73,8 @@ const CitizenProfile = () => {
             isReadOnly={isReadOnly}
             onEdit={() => setDialog({ kind: 'medical' })}
           />
+        </div>
+        <div className="space-y-4">
           <ContactsSection
             contacts={contacts}
             isReadOnly={isReadOnly}
@@ -82,7 +84,7 @@ const CitizenProfile = () => {
             onRetry={me.load}
           />
         </div>
-        <div className="space-y-4 md:col-span-2">
+        <div className="space-y-4 max-xl:md:col-span-2">
           <OfflinePass
             pass={me.pass}
             status={me.passStatus}

@@ -44,35 +44,39 @@ const popup = (title, lines, action = null) => {
   return node
 }
 
+// Shared defaults: a new one on every render would redraw the markers and close an open popup
+const NONE = []
+const ALL_LAYERS = {
+  incidents: true,
+  shelters: true,
+  responders: true,
+  routes: true,
+  hazards: true,
+  clusters: true,
+  places: true,
+}
+
 export const SalvusLeafletMap = ({
   center = DEFAULT_CENTER,
   zoom = DEFAULT_ZOOM,
-  incidents = [],
+  incidents = NONE,
   selectedIncidentId = null,
   onSelectIncident = null,
   userLocation = null,
   recenterSignal = 0,
   onRecenter = null,
   showRecenterBtn = true,
-  shelters = [],
-  responders = [],
-  hazards = [],
-  clusters = [],
-  places = [],
+  shelters = NONE,
+  responders = NONE,
+  hazards = NONE,
+  clusters = NONE,
+  places = NONE,
   selectedPlaceId = null,
   onSelectPlace = null,
   activeRoute = null, // { coordinates: [[lat, lon], ...], distanceKm, etaFormatted, status, isFallback, label, responderId }
   previewRoute = null, // { coordinates: [[lat, lon], ...], label, color }
   onClearRoute = null,
-  showLayers = {
-    incidents: true,
-    shelters: true,
-    responders: true,
-    routes: true,
-    hazards: true,
-    clusters: true,
-    places: true,
-  },
+  showLayers = ALL_LAYERS,
   interactive = true,
   className = 'h-full w-full',
   autoFocusSelected = true,

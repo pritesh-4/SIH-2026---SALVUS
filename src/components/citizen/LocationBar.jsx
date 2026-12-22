@@ -12,7 +12,7 @@ export const LocationChooser = ({ onChosen = null }) => {
   const { isAcquiring, error, requestLocation, selectLandmark } = useLocation()
   return (
     <div>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
         <Button
           variant="primary"
           loading={isAcquiring}
@@ -24,7 +24,7 @@ export const LocationChooser = ({ onChosen = null }) => {
         >
           {isAcquiring ? 'Finding you…' : 'Use my location'}
         </Button>
-        <div className="min-w-0 sm:w-72">
+        <div className="min-w-0 sm:flex-[1_1_12rem] sm:max-w-72">
           <label htmlFor={id} className="mb-1 block text-sm text-salvus-text-secondary">
             Or choose a place near you
           </label>

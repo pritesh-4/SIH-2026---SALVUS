@@ -1,12 +1,8 @@
 import { ChevronDown, ExternalLink } from 'lucide-react'
+import { severityBadge } from '../../features/citizen/alerts/groupByState'
 import { formatRelativeFreshness } from '../../lib/freshness'
 import { SimulatedBadge } from '../common/SimulatedBadge'
 import { Badge } from '../ui'
-
-const SEVERITY = {
-  CRITICAL: { label: 'Danger', variant: 'critical' },
-  WARNING: { label: 'Warning', variant: 'warning' },
-}
 
 const until = (time) =>
   time && !isNaN(new Date(time))
@@ -23,7 +19,7 @@ const Part = ({ title, children }) =>
 
 /** One alert. Opening it shows what to do and marks it as read. */
 export const AlertRow = ({ alert, isNew = false, onRead = null }) => {
-  const severity = SEVERITY[alert.severity] || { label: 'Watch', variant: 'neutral' }
+  const severity = severityBadge(alert)
   return (
     <details className="group" onToggle={(event) => event.currentTarget.open && onRead?.(alert.id)}>
       <summary className="flex min-h-14 cursor-pointer list-none items-start gap-3 p-4 hover:bg-salvus-surface-hover">

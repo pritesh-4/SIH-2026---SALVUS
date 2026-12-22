@@ -22,7 +22,8 @@ Disaster interfaces operate under extreme environmental stress:
 1. **2-Second Comprehension:** Citizens must understand their current safety tier and advisory level within 2 seconds of landing on `/citizen`.
 2. **Large Tactile Targets:** All primary buttons and emergency triggers have minimum tap dimensions of $48\text{px} \times 48\text{px}$ to accommodate shaking or wet hands.
 3. **Continuous Reassurance:** During network drops or server reconnects, the interface prominently displays comforting status banners (_"Emergency request remains active in dispatcher queue"_).
-4. **State-Focused Progressive Disclosure:** Only the single most actionable component is elevated per lifecycle state:
+4. **Full Width on Laptops:** Pages use the whole screen (limited only above 1760 px). The room beside the main action holds real information: a map, nearby alerts, weather. Phones keep one column and load no extra map.
+5. **State-Focused Progressive Disclosure:** Only the single most actionable component is elevated per lifecycle state:
 
 ```
 [SOS_ACTIVE] ──► Focus: Distress Telemetry + Ticket ID + High-Ground Protocol

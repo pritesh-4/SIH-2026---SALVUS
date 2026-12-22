@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, FlaskConical, Phone } from 'lucide-react'
+import { ClipboardList, Eye, EyeOff, FlaskConical, House, Phone, Siren } from 'lucide-react'
 import {
   Alert,
   Button,
@@ -38,6 +38,24 @@ const DEMO_ACCOUNTS = [
     email: 'authority@salvus.demo',
     password: 'Salvus@Authority2026',
     portal: 'AUTHORITY',
+  },
+]
+
+const FEATURES = [
+  {
+    Icon: Siren,
+    title: 'Send an SOS',
+    text: 'Your place goes with it, and you follow the rescue team on a map.',
+  },
+  {
+    Icon: House,
+    title: 'Find a safe place',
+    text: 'Shelters, hospitals and official warnings near you.',
+  },
+  {
+    Icon: ClipboardList,
+    title: 'Coordinate the rescue',
+    text: 'Coordinators see every report on one map and send the right unit.',
   },
 ]
 
@@ -162,16 +180,31 @@ const LoginPage = () => {
 
   const EyeIcon = isVisible ? EyeOff : Eye
   return (
-    <div className="flex min-h-dvh flex-col bg-salvus-bg text-salvus-text-primary">
-      <div className="flex justify-end p-3">
+    <main className="relative min-h-dvh bg-salvus-bg text-salvus-text-primary lg:grid lg:grid-cols-2">
+      <div className="flex justify-end p-3 lg:absolute lg:right-3 lg:top-3 lg:p-0">
         <ThemeToggle />
       </div>
-      <main className="mx-auto w-full max-w-md flex-1 px-4 pb-10 sm:pt-8">
-        <h1 className="text-display font-bold">Salvus</h1>
-        <p className="mt-1 text-body-lg text-salvus-text-secondary">
+      <header className="mx-auto w-full max-w-md px-4 sm:pt-8 lg:flex lg:max-w-none lg:flex-col lg:justify-center lg:border-r lg:border-salvus-accent-border lg:bg-salvus-accent-bg lg:px-16 lg:py-10">
+        <h1 className="text-display font-bold lg:text-5xl">Salvus</h1>
+        <p className="mt-1 max-w-md text-body-lg text-salvus-text-secondary lg:mt-4 lg:text-xl">
           Get help in a disaster, and coordinate the people who bring it.
         </p>
-
+        <ul className="mt-10 hidden max-w-lg space-y-7 lg:block">
+          {FEATURES.map(({ Icon, title, text }) => (
+            <li key={title} className="flex gap-4">
+              <Icon
+                className="mt-0.5 h-6 w-6 shrink-0 text-salvus-accent-text"
+                aria-hidden="true"
+              />
+              <span>
+                <strong className="block text-body-lg font-semibold">{title}</strong>
+                <span className="text-salvus-text-secondary">{text}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </header>
+      <div className="mx-auto w-full max-w-md px-4 pb-10 lg:self-center lg:pt-16">
         <Card className="mt-6 space-y-5">
           <h2 className="text-h2 font-semibold">{isSignUp ? 'Create an account' : 'Sign in'}</h2>
           <Notices isSessionExpired={isSessionExpired} />
@@ -273,8 +306,8 @@ const LoginPage = () => {
         <LinkButton href="tel:112" Icon={Phone} className="mt-6 w-full">
           In danger now? Call 112
         </LinkButton>
-      </main>
-    </div>
+      </div>
+    </main>
   )
 }
 

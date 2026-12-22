@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import { Phone, Siren } from 'lucide-react'
 import { AreaRisk } from '../components/citizen/AreaRisk'
@@ -6,9 +6,15 @@ import { SosDialog } from '../components/citizen/emergency/SosDialog'
 import { LocationBar } from '../components/citizen/LocationBar'
 import { NearestShelter } from '../components/citizen/NearestShelter'
 import { ReportProblemDialog } from '../components/citizen/ReportProblemDialog'
+import { TopAlerts } from '../components/citizen/TopAlerts'
+import { WeatherCard } from '../components/citizen/WeatherCard'
+import { SideMap } from '../components/common/SideMap'
 import { Button, Card, LinkButton } from '../components/ui'
 import { useAreaStatus } from '../features/citizen/home/useAreaStatus'
+import { useAlerts } from '../hooks/useAlerts'
+import { useLocation } from '../hooks/useLocation'
 import { useNow } from '../hooks/useNow'
+import { alertsForMap, areaFrame } from '../lib/areaMap'
 import { formatRelativeFreshness } from '../lib/freshness'
 
 const SOS_BUTTON =
@@ -27,15 +33,25 @@ const SosLabel = ({ title, text }) => (
 const CitizenHome = () => {
   const navigate = useNavigate()
   const { activeIncident } = useOutletContext()
-  const { hasLocation, isLoading, isChecked, area, checkedAt, shelter, reload } = useAreaStatus()
+  const { location } = useLocation()
+  const { hasLocation, isLoading, isChecked, area, checkedAt, shelter, shelters, reload } =
+    useAreaStatus()
+  const { alerts, status: alertStatus, weatherData } = useAlerts()
   const [dialog, setDialog] = useState(null) // sos, report
   useNow() // Keeps "checked 3m ago" true
+  const hazards = useMemo(() => alertsForMap(alerts), [alerts])
+  const shelterPins = useMemo(
+    () => shelters.map((place) => ({ ...place, category: 'shelter' })),
+    [shelters]
+  )
+  const frame = useMemo(() => areaFrame(location, shelters), [location, shelters])
+  const openShelter = useCallback(({ id }) => navigate(`/citizen/map?shelterId=${id}`), [navigate])
   const isSosOpen = activeIncident && activeIncident.status !== 'RESOLVED'
 
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-4 px-4 py-4 sm:px-6 md:grid-cols-5 md:gap-6 md:py-6">
+    <div className="page-frame grid grid-cols-1 gap-4 py-4 md:py-6 lg:grid-cols-[24rem_minmax(0,1fr)] lg:gap-6 xl:grid-cols-[24rem_minmax(0,1fr)_22rem]">
       <h1 className="sr-only">Home</h1>
-      <div className="space-y-4 md:col-span-3">
+      <div className="space-y-4 lg:row-span-2 xl:row-span-1">
         <LocationBar />
         {hasLocation && (
           <AreaRisk
@@ -57,10 +73,20 @@ const CitizenHome = () => {
         <LinkButton href="tel:112" Icon={Phone} className="w-full">
           Call 112
         </LinkButton>
+        <NearestShelter shelter={shelter} isLoading={isLoading} hasLocation={hasLocation} />
       </div>
 
-      <div className="space-y-4 md:col-span-2">
-        <NearestShelter shelter={shelter} isLoading={isLoading} hasLocation={hasLocation} />
+      <SideMap
+        label="Map of you, the shelters and the alerts around you"
+        className="h-96 xl:h-full xl:min-h-[calc(100dvh-9.5rem)]"
+        userLocation={hasLocation ? location : null}
+        places={shelterPins}
+        hazards={hazards}
+        onSelectPlace={openShelter}
+        {...frame}
+      />
+
+      <div className="space-y-4 lg:col-start-2 xl:col-start-auto">
         <Card>
           <h2 className="text-h3 font-semibold">Seen a problem?</h2>
           <p className="mt-2 text-sm text-salvus-text-secondary">
@@ -70,6 +96,8 @@ const CitizenHome = () => {
             Report a problem
           </Button>
         </Card>
+        <TopAlerts alerts={alerts} status={alertStatus} hasLocation={hasLocation} />
+        {hasLocation && weatherData?.current && <WeatherCard weather={weatherData} />}
       </div>
 
       {dialog === 'sos' && (

@@ -3,7 +3,9 @@ import { useLocation } from '../../../hooks/useLocation'
 import { describeArea } from '../../../lib/areaSafety'
 import { loadCitizenLocationContext } from '../../../services/locationIntelligenceService'
 
-/** The risk where the citizen is, and the nearest open shelter. Nothing is asked without a place. */
+const NONE = []
+
+/** The risk where the citizen is, and the open shelters around. Nothing is asked without a place. */
 export const useAreaStatus = () => {
   const { location } = useLocation()
   const [result, setResult] = useState({ key: null, context: null })
@@ -40,6 +42,7 @@ export const useAreaStatus = () => {
     isChecked: Boolean(status) && status.level !== 'NO_DATA',
     checkedAt: status?.evaluatedAt || null,
     shelter: context?.nearestShelter || null,
+    shelters: context?.shelters || NONE,
     reload: () => load(true),
   }
 }

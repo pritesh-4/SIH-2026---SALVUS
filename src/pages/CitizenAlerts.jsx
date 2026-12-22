@@ -1,16 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AlertRow } from '../components/citizen/AlertRow'
 import { LocationBar } from '../components/citizen/LocationBar'
 import { WeatherCard } from '../components/citizen/WeatherCard'
 import { PortalPage } from '../components/common/PortalPage'
+import { SideMap } from '../components/common/SideMap'
 import { Button, Card, ErrorState, LoadingState } from '../components/ui'
 import { bySeverity } from '../features/citizen/alerts/groupByState'
 import { useAlertsElsewhere } from '../features/citizen/alerts/useAlertsElsewhere'
 import { useAlerts } from '../hooks/useAlerts'
 import { useLocation } from '../hooks/useLocation'
 import { useNow } from '../hooks/useNow'
+import { useMediaQuery } from '../hooks/useMediaQuery'
+import { alertsForMap, areaFrame } from '../lib/areaMap'
 import { formatRelativeFreshness } from '../lib/freshness'
 
+const NONE = []
 const DOWN = new Set(['FAILED', 'ERROR', 'DEGRADED', 'UNAVAILABLE'])
 
 const Near = ({ alerts, status, interactions, onRead, onRetry }) => {
@@ -52,7 +56,7 @@ const Elsewhere = ({ status, groups, load }) => {
     return <ErrorState title="We can’t load these alerts right now" onRetry={load} />
   }
   if (status === 'closed') return <Button onClick={load}>Show alerts elsewhere</Button>
-  if (!groups.length) return <p className="text-sm">There are no other alerts in India.</p>
+  if (!groups.length) return <p className="text-sm">There are no other alerts.</p>
   return (
     <Card padding="none" className="overflow-hidden">
       <ul className="divide-y divide-salvus-border">
@@ -85,11 +89,24 @@ const CitizenAlerts = () => {
   const alerts = useAlerts()
   const [isRefreshing, setIsRefreshing] = useState(false)
   const hasLocation = location.latitude != null
-  const near = hasLocation ? alerts.alerts : []
+  const near = hasLocation ? alerts.alerts : NONE
   const elsewhere = useAlertsElsewhere({
     nearIds: near.map(({ id }) => id),
     isDemoMode: alerts.isDemoMode,
   })
+  const { load, status: elsewhereStatus, alerts: elsewhereAlerts } = elsewhere
+  // On a phone the country's alerts wait for a tap: they are about 100 kB
+  const isWide = useMediaQuery('(min-width: 64rem)')
+  const showsCountry = isWide || !hasLocation
+  useEffect(() => {
+    if (showsCountry && elsewhereStatus === 'closed') load()
+  }, [showsCountry, elsewhereStatus, load])
+  const onMap = useMemo(() => alertsForMap([...near, ...elsewhereAlerts]), [near, elsewhereAlerts])
+  // With nothing near, the country says more than an empty street map
+  const frame = useMemo(
+    () => (near.length ? areaFrame(location, alertsForMap(near)) : areaFrame(null)),
+    [location, near]
+  )
   useNow() // Keeps "checked 3m ago" true
 
   const silent = alerts.sourcesHealth.filter((source) => DOWN.has(source.status))
@@ -109,8 +126,8 @@ const CitizenAlerts = () => {
       }
     >
       <LocationBar />
-      <div className="mt-6 grid gap-6 md:grid-cols-5">
-        <div className="space-y-8 md:col-span-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="space-y-8">
           <section>
             <h2 className="mb-3 text-h3 font-semibold">Near you</h2>
             {hasLocation ? (
@@ -128,7 +145,7 @@ const CitizenAlerts = () => {
             )}
           </section>
           <section>
-            <h2 className="mb-3 text-h3 font-semibold">Elsewhere in India</h2>
+            <h2 className="mb-3 text-h3 font-semibold">Elsewhere</h2>
             <Elsewhere {...elsewhere} />
           </section>
           <p className="text-sm text-salvus-text-secondary">
@@ -138,7 +155,14 @@ const CitizenAlerts = () => {
               `No answer from ${silent.map((source) => source.display_name || source.source_name).join(', ')}.`}
           </p>
         </div>
-        <div className="md:col-span-2">
+        <div className="space-y-6">
+          <SideMap
+            label="Map of the alerts. The list holds the same alerts."
+            className="h-[calc(100dvh-20rem)] min-h-96"
+            userLocation={hasLocation ? location : null}
+            hazards={onMap}
+            {...frame}
+          />
           {hasLocation && alerts.weatherData?.current && (
             <WeatherCard weather={alerts.weatherData} />
           )}

@@ -32,7 +32,7 @@ export const AlarmSound = () => {
     <Card>
       <h2 className="text-h3 font-semibold">Alarm sound</h2>
       <p className="mt-2 text-sm text-salvus-text-secondary">
-        Check that your phone is loud enough. It plays for two seconds.
+        Check that your device is loud enough. It plays for two seconds.
       </p>
       <Button
         className="mt-3"

@@ -21,7 +21,7 @@ const DataStatusStrip = ({ status, onRefresh }) => {
   return (
     <div
       role="status"
-      className="flex shrink-0 items-center gap-2 border-b border-salvus-warning-border bg-salvus-warning-bg px-4 py-1.5 text-sm text-salvus-warning-text"
+      className="flex shrink-0 items-center gap-2 border-b border-salvus-warning-border bg-salvus-warning-bg px-4 py-1.5 sm:px-6 text-sm text-salvus-warning-text"
     >
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       <p className="min-w-0 flex-1">
@@ -71,7 +71,7 @@ export const AuthorityLayout = () => {
       </a>
       <GlobalNotificationBanner />
 
-      <header className="relative z-40 flex h-14 shrink-0 items-center gap-4 border-b border-salvus-border bg-salvus-surface px-4">
+      <header className="relative z-40 flex h-14 shrink-0 items-center gap-4 border-b border-salvus-border bg-salvus-surface px-4 sm:px-6">
         <Link to="/authority" className="flex min-h-11 items-center text-lg font-bold">
           Salvus
         </Link>

@@ -18,7 +18,7 @@ import { changePassword } from '../services/authService'
 /** On a practice server nobody comes. A person in danger must be able to see that. */
 const PracticeStrip = ({ isPracticeServer, showsSamples }) =>
   (isPracticeServer || showsSamples) && (
-    <p className="flex shrink-0 items-center gap-2 border-b border-salvus-warning-border bg-salvus-warning-bg px-4 py-1.5 text-sm text-salvus-warning-text">
+    <p className="flex shrink-0 items-center gap-2 border-b border-salvus-warning-border bg-salvus-warning-bg px-4 py-1.5 sm:px-6 text-sm text-salvus-warning-text">
       <FlaskConical className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span>
         <strong className="font-semibold">[SIMULATION]</strong>{' '}
@@ -66,7 +66,7 @@ export const CitizenLayout = () => {
       </a>
       <GlobalNotificationBanner />
 
-      <header className="relative z-40 flex h-14 shrink-0 items-center gap-4 border-b border-salvus-border bg-salvus-surface px-4">
+      <header className="relative z-40 flex h-14 shrink-0 items-center gap-4 border-b border-salvus-border bg-salvus-surface px-4 sm:px-6">
         <Link to="/citizen" className="flex min-h-11 items-center text-lg font-bold">
           Salvus
         </Link>

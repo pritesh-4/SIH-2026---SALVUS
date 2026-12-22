@@ -50,7 +50,7 @@ const CitizenEmergency = () => {
   const unitDistanceM = distanceBetween(incident, unit)
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-4 sm:px-6 md:py-6">
+    <div className="page-frame py-4 md:py-6">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h1 className="text-h2 font-semibold">
           Your {noun}
@@ -80,15 +80,15 @@ const CitizenEmergency = () => {
               If things get worse, call 112.
             </Alert>
           )}
-          <div className="grid gap-4 md:grid-cols-5 md:gap-6">
-            <div className="space-y-4 md:col-span-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_20rem]">
+            <div className="space-y-4">
               <SosStatus
                 message={sosMessage(currentState, unit?.unit_name, noun)}
                 steps={sosSteps(currentState, incident)}
               />
               {currentState !== 'ON_SCENE' && <SosAdvice lines={sosAdvice(incident.type)} />}
             </div>
-            <div className="space-y-4 md:col-span-2">
+            <div className="space-y-4">
               {unit && (
                 <SosUnit
                   unit={unit}
@@ -100,7 +100,7 @@ const CitizenEmergency = () => {
                 />
               )}
               <Card padding="none" className="overflow-hidden">
-                <div className="isolate h-56">
+                <div className="isolate h-56 md:h-80 xl:h-[calc(100dvh-27rem)] xl:min-h-80">
                   <SalvusLeafletMap
                     label="Map of your position and the rescue team"
                     center={[incident.latitude, incident.longitude]}
@@ -136,6 +136,8 @@ const CitizenEmergency = () => {
                   )}
                 </p>
               </Card>
+            </div>
+            <div className="space-y-4 md:max-xl:col-span-2">
               <SosContacts contacts={sos.emergencyContacts} />
               <Button fullWidth onClick={() => setDialog('cancel')}>
                 {noun === 'SOS' ? 'I’m safe, cancel the SOS' : 'Cancel this report'}

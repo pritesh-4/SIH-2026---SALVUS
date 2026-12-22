@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { PortalPage } from '../components/common/PortalPage'
+import { WithSideMap } from '../components/common/SideMap'
 import { Badge, Button, Card, EmptyState, LoadingState } from '../components/ui'
 import { groupHazards } from '../features/authority/intelligence/hazardGroups'
 
@@ -96,7 +97,17 @@ export const AuthorityHazards = () => {
       {isLoading ? (
         <LoadingState variant="skeleton" lines={8} label="Loading hazards" />
       ) : (
-        <>
+        <WithSideMap
+          label="Map of the warnings, your units and your shelters"
+          center={null}
+          hazards={hazards}
+          responders={fleet.responderMapPoints}
+          shelters={shelters.shelterMapPoints}
+          clusters={groups}
+          fitPoints={[...fleet.responderMapPoints, ...shelters.shelterMapPoints].map(
+            ({ lat, lng }) => [lat, lng]
+          )}
+        >
           <Card>
             <h2 className="text-h3 font-semibold">Situation now</h2>
             <p className="mt-2 max-w-prose text-base leading-relaxed">
@@ -166,7 +177,7 @@ export const AuthorityHazards = () => {
               <EmptyState title="No reports close together" />
             )}
           </Section>
-        </>
+        </WithSideMap>
       )}
     </PortalPage>
   )

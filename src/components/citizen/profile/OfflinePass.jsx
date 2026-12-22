@@ -41,12 +41,12 @@ const PassDialog = ({ pass, onClose }) => (
 )
 
 const STATUS_TEXT = {
-  SAVED: 'Saved on this phone and up to date.',
+  SAVED: 'Saved on this device and up to date.',
   NEEDS_UPDATE: 'Your details changed since you saved it. Save it again.',
-  NOT_SAVED: 'Not saved yet. Rescuers can read it on your phone without internet.',
+  NOT_SAVED: 'Not saved yet. Rescuers can read it on your device without internet.',
 }
 
-/** A copy of the medical details and contacts on this phone, for when nothing is online. */
+/** A copy of the medical details and contacts on this device, for when nothing is online. */
 export const OfflinePass = ({
   pass,
   status,
@@ -60,7 +60,7 @@ export const OfflinePass = ({
   const [error, setError] = useState(null)
 
   const save = () =>
-    setError(onSave() ? null : 'This phone did not let us save it. Free some storage.')
+    setError(onSave() ? null : 'This device did not let us save it. Free some storage.')
   const change = async (value) => {
     setIsSaving(true)
     const result = await onChangeKeepsOffline(value)
@@ -72,7 +72,7 @@ export const OfflinePass = ({
     <Card>
       <h2 className="text-h3 font-semibold">Emergency pass</h2>
       <p role="status" className="mt-2 text-sm text-salvus-text-secondary">
-        {keepsOffline ? STATUS_TEXT[status] : 'Turned off. Nothing is kept on this phone.'}
+        {keepsOffline ? STATUS_TEXT[status] : 'Turned off. Nothing is kept on this device.'}
       </p>
       {error && (
         <Alert variant="critical" className="mt-3">
@@ -82,7 +82,7 @@ export const OfflinePass = ({
       <div className="mt-3 flex flex-wrap gap-2">
         {!isReadOnly && keepsOffline && status !== 'SAVED' && (
           <Button variant="primary" onClick={save}>
-            Save on this phone
+            Save on this device
           </Button>
         )}
         {pass && <Button onClick={() => setIsOpen(true)}>Show the pass</Button>}
@@ -90,8 +90,8 @@ export const OfflinePass = ({
       {!isReadOnly && (
         <Toggle
           className="mt-4 border-t border-salvus-border pt-4"
-          label="Keep my details on this phone"
-          description="Turn this off on a shared phone. It deletes the saved copy."
+          label="Keep my details on this device"
+          description="Turn this off on a shared device. It deletes the saved copy."
           checked={keepsOffline}
           disabled={isSaving}
           onChange={change}

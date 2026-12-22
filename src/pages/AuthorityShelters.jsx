@@ -3,6 +3,7 @@ import { useOutletContext } from 'react-router-dom'
 import { PortalPage } from '../components/common/PortalPage'
 import { ShelterTable } from '../components/authority/ShelterTable'
 import { FormDialog } from '../components/common/FormDialog'
+import { WithSideMap } from '../components/common/SideMap'
 import { Button, EmptyState, LoadingState } from '../components/ui'
 import {
   EDIT_SHELTER_FIELDS,
@@ -31,13 +32,21 @@ export const AuthorityShelters = () => {
     )
   } else {
     content = (
-      <ShelterTable
-        shelters={list}
+      <WithSideMap
+        label="Map of your shelters and the hazards. The table holds the same shelters."
+        center={null}
+        shelters={shelters.shelterMapPoints}
         hazards={situation.liveHazards}
-        filters={filters}
-        onEdit={(shelter) => setDialog({ kind: 'edit', shelter })}
-        onUpdateBeds={(shelter) => setDialog({ kind: 'beds', shelter })}
-      />
+        fitPoints={shelters.shelterMapPoints.map(({ lat, lng }) => [lat, lng])}
+      >
+        <ShelterTable
+          shelters={list}
+          hazards={situation.liveHazards}
+          filters={filters}
+          onEdit={(shelter) => setDialog({ kind: 'edit', shelter })}
+          onUpdateBeds={(shelter) => setDialog({ kind: 'beds', shelter })}
+        />
+      </WithSideMap>
     )
   }
 
