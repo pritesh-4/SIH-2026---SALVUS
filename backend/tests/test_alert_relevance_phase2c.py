@@ -432,6 +432,39 @@ def test_6_state_level_warning():
     assert rel_mum == RelevanceLevel.IRRELEVANT
 
 
+def test_a_count_of_districts_is_not_a_district_name():
+    """ "4 districts of Jammu and Kashmir" must not reach the 24 Parganas districts by its "4"."""
+    districts, state = parse_administrative_area("4 districts of Jammu and Kashmir")
+    alert = NormalizedAlert(
+        id="alt-avalanche",
+        source="SACHET / NDMA India",
+        source_event_id="avalanche-1",
+        source_type=SourceType.CIVIL_DEFENSE,
+        hazard_type=HazardType.WEATHER,
+        severity=HazardSeverity.WATCH,
+        title="Avalanche",
+        affected_area="4 districts of Jammu and Kashmir",
+        affected_districts=districts,
+        state=state,
+        latitude=33.09,
+        longitude=75.69,
+        observed_at=datetime.now(UTC).isoformat(),
+        issued_at=datetime.now(UTC).isoformat(),
+    )
+
+    far, _, is_inside = evaluate_alert_relevance(
+        alert, 22.57, 88.41, user_district="South 24 Parganas", user_state="West Bengal"
+    )
+    assert far == RelevanceLevel.IRRELEVANT
+    assert not is_inside
+
+    # Which four is unknown, so everyone in the state still hears of it
+    near, _, _ = evaluate_alert_relevance(
+        alert, 34.08, 74.80, user_district="Srinagar", user_state="Jammu and Kashmir"
+    )
+    assert near == RelevanceLevel.REGIONAL
+
+
 # ===========================================================================
 # 7. UNKNOWN Relevance & No Geometry
 # ===========================================================================

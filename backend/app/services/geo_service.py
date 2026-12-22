@@ -481,7 +481,10 @@ def evaluate_alert_relevance(
 
         norm_user_dist = normalize_district_name(user_district)
         norm_user_state = normalize_district_name(user_state)
-        norm_alert_districts = [normalize_district_name(d) for d in districts]
+        # "4 districts of Ladakh" gives the name "4", which is part of "South 24 Parganas"
+        norm_alert_districts = [
+            name for d in districts if not (name := normalize_district_name(d)).isdigit()
+        ]
         norm_alert_state = normalize_district_name(state)
 
         # 1. Check District Match (Sachet Test & Multi-district Match)
