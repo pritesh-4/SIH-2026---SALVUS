@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
-import { AuthorityPage } from '../components/authority/AuthorityPage'
+import { PortalPage } from '../components/common/PortalPage'
 import { Badge, Button, Card, EmptyState, LoadingState } from '../components/ui'
 import { groupHazards } from '../features/authority/intelligence/hazardGroups'
 
@@ -80,7 +80,7 @@ export const AuthorityHazards = () => {
   const isLoading = situation.isRefreshingSituation && !summary && !hazards.length
 
   return (
-    <AuthorityPage
+    <PortalPage
       title="Hazards"
       description="Weather and disaster warnings, and places with many reports."
       action={
@@ -168,7 +168,7 @@ export const AuthorityHazards = () => {
           </Section>
         </>
       )}
-    </AuthorityPage>
+    </PortalPage>
   )
 }
 

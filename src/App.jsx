@@ -6,6 +6,7 @@ import { NotificationProvider } from './context/NotificationContext'
 import { useAuth } from './hooks/useAuth'
 import ProtectedRoute from './components/common/ProtectedRoute'
 import ErrorBoundary from './components/common/ErrorBoundary'
+import { LoadingState } from './components/ui'
 import CitizenLayout from './layouts/CitizenLayout'
 import AuthorityLayout from './layouts/AuthorityLayout'
 
@@ -22,20 +23,13 @@ const AuthorityHazards = lazy(() => import('./pages/AuthorityHazards'))
 const AuthorityTeam = lazy(() => import('./pages/AuthorityTeam'))
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 
-const PageFallback = () => (
-  <div className="min-h-[50vh] flex flex-col items-center justify-center gap-3 p-8">
-    <div className="h-7 w-7 border-2 border-salvus-info border-t-transparent rounded-full animate-spin" />
-    <span className="text-salvus-text-secondary text-xs font-medium tracking-wide">
-      Loading view…
-    </span>
-  </div>
-)
+const PageFallback = () => <LoadingState label="Loading…" className="min-h-dvh" />
 
 const App = () => {
   const { isAuthenticated, role } = useAuth()
 
   return (
-    <ErrorBoundary variant="fullscreen" fallbackTitle="Salvus Emergency Console Degraded">
+    <ErrorBoundary>
       <LocationProvider>
         <AlertProvider>
           <NotificationProvider>
@@ -64,11 +58,9 @@ const App = () => {
                     <Route path="map" element={<CitizenMap />} />
                     <Route path="alerts" element={<CitizenAlerts />} />
                     <Route path="profile" element={<CitizenProfile />} />
+                    <Route path="sos" element={<CitizenEmergency />} />
+                    <Route path="emergency" element={<Navigate to="/citizen/sos" replace />} />
                   </Route>
-
-                  {/* Standalone Citizen Emergency Experience */}
-                  <Route path="/citizen/sos" element={<CitizenEmergency />} />
-                  <Route path="/citizen/emergency" element={<CitizenEmergency />} />
                 </Route>
 
                 {/* Authority Protected Application Routes (Requires AUTHORITY or SYSTEM role) */}

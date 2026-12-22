@@ -10,7 +10,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "node --test src/lib/__tests__/*.test.js src/lib/*.test.js src/services/*.test.js",
+    "test": "node --test src/lib/__tests__/*.test.js src/lib/*.test.js src/services/*.test.js src/features/*/*/*.test.js",
     "preview": "vite preview",
     "prepare": "husky"
   },

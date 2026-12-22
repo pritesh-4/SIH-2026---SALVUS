@@ -65,7 +65,7 @@ Evacuation Shelter Reception & Resolution
 
 Every major feature in Salvus is built to answer four fundamental operational questions: **WHO? WHY? WHEN? WHAT DECISION DOES IT ENABLE?**
 
-### 4.1 In-App 3-Step Hazard Reporting (`IncidentReportModal.jsx`)
+### 4.1 In-App Hazard Reporting (`ReportProblemDialog.jsx`)
 
 - **WHO:** Citizens observing localized hazards (floods, downed lines, structural damage, debris).
 - **WHY:** Traditional emergency hotlines become congested; citizens need a low-friction method to log structured field intelligence without phone queue delays.
@@ -100,7 +100,7 @@ Every major feature in Salvus is built to answer four fundamental operational qu
 - **WHEN:** Continuously during crisis monitoring and active mission tracking.
 - **WHAT DECISION DOES IT ENABLE:** Visualizes live transit progress, detects bottleneck intersections, and calculates accurate ETAs using OSRM with resilient offline corridor fallbacks.
 
-### 4.6 Shelter Logistics & Safe Intake Routing (`ShelterTable.jsx`, `AreaMapCard.jsx`)
+### 4.6 Shelter Logistics & Safe Intake Routing (`ShelterTable.jsx`, `CitizenMap.jsx`)
 
 - **WHO:** Displaced citizens and evacuation coordinators.
 - **WHY:** Evacuating to a full or unequipped shelter leads to secondary displacement during storms.
@@ -120,25 +120,15 @@ Every major feature in Salvus is built to answer four fundamental operational qu
 
 Emergency UX must eliminate cognitive overload. Rather than rendering 6+ cards simultaneously, Salvus progressively elevates the single most critical focal point per state:
 
-```
-┌─────────────────────────┐
-│ SOS_ACTIVE              │ ──► Focus: Distress Telemetry + Ticket ID + High-Ground Protocol
-├─────────────────────────┤
-│ TRIAGING                │ ──► Focus: AI Triage In-Progress + Urgency Classification Breakdown
-├─────────────────────────┤
-│ VERIFIED                │ ──► Focus: Central Command Verification Stamp + Dispatcher Identity
-├─────────────────────────┤
-│ ASSIGNED                │ ──► Focus: Allocated Unit Profile + VHF Radio Link + Craft Class
-├─────────────────────────┤
-│ EN_ROUTE                │ ──► Focus: Tactical Rescue Radar + Animated Vessel + Real-Time ETA
-├─────────────────────────┤
-│ NEARBY (<100m)          │ ──► Focus: Urgent Amber Proximity Beacon ("Wave Torch / Whistle")
-├─────────────────────────┤
-│ ON_SCENE                │ ──► Focus: Arrival Confirmation & Safe Evacuation Handoff Protocol
-├─────────────────────────┤
-│ RESOLVED                │ ──► Focus: Resolution Summary (Response Time) + Shelter Reception Info
-└─────────────────────────┘
-```
+| State                   | What the citizen sees                              |
+| :---------------------- | :------------------------------------------------- |
+| `SOS_ACTIVE`/`TRIAGING` | The SOS was received, and what to do while waiting |
+| `VERIFIED`              | A coordinator confirmed it and is choosing a team  |
+| `ASSIGNED`              | The unit's real name, vehicle and leader           |
+| `EN_ROUTE`              | The unit on the map and its straight-line distance |
+| `NEARBY`                | How to show where you are: shout, use a light      |
+| `ON_SCENE`              | Do what the team tells you                         |
+| `RESOLVED`              | The SOS is closed, with a button to send another   |
 
 ---
 
@@ -153,10 +143,10 @@ Emergency UX must eliminate cognitive overload. Rather than rendering 6+ cards s
 ├───────────────────────────────────┼────────────────────────────────────┤
 │ • Low-bandwidth personal safety   │ • High-density operational cockpit │
 │ • 1-tap SOS distress trigger      │ • Priority queue sorted by urgency │
-│ • 3-step in-app hazard reporting  │ • Full-screen Leaflet dark map     │
+│ • In-app hazard reporting         │ • Full-screen Leaflet dark map     │
 │ • Step-by-step safe shelter route │ • AI triage review & adjustment    │
 │ • Progressive emergency journey   │ • Deterministic craft allocation   │
-│ • Tactical vessel radar tracking  │ • Fleet matrix & radio channels    │
+│ • Live unit position on a map     │ • Fleet matrix & radio channels    │
 │ • Torch/whistle proximity cue     │ • Shelter bed & ration logistics   │
 │ • Offline emergency pass storage  │ • Live simulation controls         │
 └───────────────────────────────────┴────────────────────────────────────┘

@@ -46,6 +46,7 @@ export const saveEmergencyCache = (incident, responder = null, userLocation = nu
   const storage = getStorage()
   if (!storage) return
   if (!incident || !incident.id) return
+  if (incident.is_sos === false) return // An ordinary report must not look like an open SOS
 
   const uiState = normalizeToUiState(incident.status)
 

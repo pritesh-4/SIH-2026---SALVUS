@@ -106,6 +106,22 @@ async def test_open_meteo_weather_intelligence_success():
     assert first_hour.condition == "Light Rain"
 
 
+@pytest.mark.asyncio
+async def test_forecast_starts_at_the_local_hour_of_the_place():
+    """In India the local clock is 5.5 hours ahead of UTC: past hours are not a forecast."""
+    payload = mock_open_meteo_response()
+    payload["current"]["time"] = "2026-08-29T16:45"
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json=payload))
+    adapter = OpenMeteoAdapter()
+    adapter.clear_cache()
+
+    async with httpx.AsyncClient(transport=transport) as client:
+        result = await adapter.fetch_weather_intelligence(22.57, 88.36, client=client)
+
+    assert [hour.time for hour in result.hourly] == ["16:00", "17:00", "18:00"]
+    assert result.current.precipitation_probability == 40
+
+
 def test_wmo_code_translation():
     """Verify standard WMO codes translate into human-friendly phrases."""
     assert wmo_code_to_condition(0, is_day=1) == "Clear Skies"

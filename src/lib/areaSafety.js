@@ -9,33 +9,40 @@
 export const feedAnswered = (settled) =>
   settled?.status === 'fulfilled' && settled.value?.success === true
 
-/** Copy for the advisory card when there is no advisory to show. */
-export const describeNoAdvisory = (level) => {
+const KNOWN_LEVELS = {
+  CRITICAL: { tone: 'critical', lead: 'Danger near you' },
+  WARNING: { tone: 'warning', lead: 'Warning near you' },
+  WATCH: { tone: 'neutral', lead: 'Be aware' },
+}
+
+/** The risk in one sentence: { tone, sentence, detail }. */
+export const describeArea = (level, advisory = null) => {
+  // A listed hazard always wins over a "safe" level
+  const known = KNOWN_LEVELS[level] || (level === 'SAFE' && advisory && KNOWN_LEVELS.WATCH)
+  if (known) {
+    return {
+      tone: known.tone,
+      sentence: advisory?.title ? `${known.lead}: ${advisory.title}` : `${known.lead}.`,
+      detail: advisory?.recommended_action || 'Open Alerts to see what to do.',
+    }
+  }
   if (level === 'SAFE') {
     return {
-      variant: 'safe',
-      badgeText: 'No known hazards',
-      headline: 'No hazard warnings near you',
-      description: 'The weather and disaster feeds we watch report nothing active in your area.',
-      source: 'Live weather and disaster feeds',
+      tone: 'safe',
+      sentence: 'No known hazards near you.',
+      detail: 'The weather and disaster services we check report nothing here.',
     }
   }
   if (level === 'LOCATION_REQUIRED') {
     return {
-      variant: 'neutral',
-      badgeText: 'Not checked',
-      headline: "We can't check your area yet",
-      description:
-        'Turn on location or choose a landmark to see hazards near you. Warnings for other areas are in Alerts.',
-      source: 'Needs your location',
+      tone: 'neutral',
+      sentence: 'We don’t know where you are yet.',
+      detail: 'Share your location to see hazards and shelters near you.',
     }
   }
   return {
-    variant: 'neutral',
-    badgeText: 'Not confirmed',
-    headline: "We can't confirm conditions right now",
-    description:
-      'We are still waiting for the hazard feeds. Follow local instructions. You can still send an SOS.',
-    source: 'Hazard feeds not confirmed',
+    tone: 'neutral',
+    sentence: 'We can’t check your area right now.',
+    detail: 'The hazard services did not answer. Follow local instructions. SOS still works.',
   }
 }

@@ -21,11 +21,11 @@ Salvus uses real credential-validated authentication. The following demo account
 
 1. Open your browser and navigate to `http://localhost:5173/login`.
 2. **For Citizen window**:
-   - Click **👤 Demo Citizen** (or enter `citizen@salvus.demo` / `Salvus@Citizen2026`).
+   - Click **As a citizen** (or enter `citizen@salvus.demo` / `Salvus@Citizen2026`).
    - The real `POST /api/auth/login` request validates against bcrypt records and securely routes you to the Citizen Safety Console (`/citizen`).
 3. **For Authority window**:
    - Open a second browser window, navigate to `http://localhost:5173/login`.
-   - Click **🛡️ Demo Authority** (or enter `authority@salvus.demo` / `Salvus@Authority2026`).
+   - Click **As a coordinator** (or enter `authority@salvus.demo` / `Salvus@Authority2026`).
    - The real `POST /api/auth/login` request validates and securely routes you to the Authority Command Center (`/authority`).
 4. Arrange both windows side-by-side.
 5. In the Authority window, confirm the `[SIMULATION]` strip shows under the top bar and no connection problem is reported.
@@ -35,14 +35,14 @@ Salvus uses real credential-validated authentication. The following demo account
 
 ## 2. 3-Minute Live Golden Path Script
 
-| Timestamp       | Stage                                         | Action & Visuals                                                                                                   | Technology Behind It                                                                                                                        | What Judge Sees & Expected Result                                                                                                                                                                                         |
-| :-------------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **0:00 – 0:45** | **Platform Introduction & Operational State** | Point to dual-window layout. Show the calm list, large map and single next step.                                   | React 19, Leaflet dark-theme CSS filter, Tailwind v4 design tokens.                                                                         | _"Salvus closes the critical coordination gap between citizens and disaster coordinators through real-time geospatial synchronization."_                                                                                  |
-| **0:45 – 1:15** | **Citizen Distress SOS Trigger**              | In Left Window (Citizen), click **SEND SOS**, hold button for 1.5s confirmation safeguard.                         | Browser Geolocation API (`watchEmergencyLocation()`), `POST /api/incidents`.                                                                | Citizen transitions to `SOS_ACTIVE` with ticket `#SV-2048`. On the Right Window, the incident **appears in the priority queue and map instantly without page reload** via `incident.created` Socket.IO event.             |
-| **1:15 – 1:45** | **Automated AI Triage & Verification**        | Select the incident in the list. Open **Show details** for the AI reasoning. Click **Verify report**.              | `AIService` (Gemini 2.5 $\rightarrow$ Groq $\rightarrow$ Heuristic waterfall), PII sanitization, `POST /api/triage/verify/{id}`.            | The details show Flood, Critical and the suggested unit. Upon verification, Left Window (Citizen) **instantly flips from `TRIAGING` to `VERIFIED`** in real time.                                                         |
-| **1:45 – 2:15** | **Deterministic Allocation & Dispatch**       | The best unit is on top with its arrival time and route. Click **Send**, then **Send unit** in the dialog.         | `allocation_engine.py` (6-factor formula: Capability 30, Availability 20, Distance 15, ETA 15, Workload 10, Severity Fit 10), OSRM routing. | The scores are under **Show details**. Clicking dispatch creates a first-class assignment (`POST /api/assignments`). Citizen screen transitions to `ASSIGNED` showing allocated vessel and VHF channel.                   |
-| **2:15 – 2:45** | **Live Telemetry & Proximity Signaling**      | Click **Simulate the drive** and watch the unit move along the OSRM route corridor toward the citizen coordinates. | `routing_service.py` (OSRM + vector corridor), `POST /api/simulation/step`, Socket.IO `responder.location_updated`.                         | Citizen Tactical Rescue Radar displays animated vessel approaching, distance updating (850m), and ETA countdown (4m). At $<100\text{m}$, screen flashes **amber proximity beacon** with torch/whistle signaling guidance. |
-| **2:45 – 3:00** | **Shelter Reception & Safe Resolution**       | Click **Mark arrived**, then **Mark resolved**.                                                                    | Atomic SQLite transaction, `incident_events` audit append, `incident.response_state_changed`.                                               | Citizen receives peaceful resolution screen showing total response time (8m 42s) and Salt Lake Stadium shelter check-in information. Zero orphaned records.                                                               |
+| Timestamp       | Stage                                         | Action & Visuals                                                                                                   | Technology Behind It                                                                                                                        | What Judge Sees & Expected Result                                                                                                                                                                           |
+| :-------------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **0:00 – 0:45** | **Platform Introduction & Operational State** | Point to dual-window layout. Show the calm list, large map and single next step.                                   | React 19, Leaflet dark-theme CSS filter, Tailwind v4 design tokens.                                                                         | _"Salvus closes the critical coordination gap between citizens and disaster coordinators through real-time geospatial synchronization."_                                                                    |
+| **0:45 – 1:15** | **Citizen Distress SOS Trigger**              | In Left Window (Citizen), tap **Send SOS**, choose what is happening, then **Send SOS now**.                       | Browser Geolocation API (`watchEmergencyLocation()`), `POST /api/incidents`.                                                                | The citizen sees "Your SOS was received" with its number. On the Right Window, the incident **appears in the priority queue and map instantly without page reload** via `incident.created` Socket.IO event. |
+| **1:15 – 1:45** | **Automated AI Triage & Verification**        | Select the incident in the list. Open **Show details** for the AI reasoning. Click **Verify report**.              | `AIService` (Gemini 2.5 $\rightarrow$ Groq $\rightarrow$ Heuristic waterfall), PII sanitization, `POST /api/triage/verify/{id}`.            | The details show Flood, Critical and the suggested unit. Upon verification, Left Window (Citizen) **instantly flips from `TRIAGING` to `VERIFIED`** in real time.                                           |
+| **1:45 – 2:15** | **Deterministic Allocation & Dispatch**       | The best unit is on top with its arrival time and route. Click **Send**, then **Send unit** in the dialog.         | `allocation_engine.py` (6-factor formula: Capability 30, Availability 20, Distance 15, ETA 15, Workload 10, Severity Fit 10), OSRM routing. | The scores are under **Show details**. Clicking dispatch creates a first-class assignment (`POST /api/assignments`). The citizen sees which unit was sent and who leads it.                                 |
+| **2:15 – 2:45** | **Live Telemetry & Proximity Signaling**      | Click **Simulate the drive** and watch the unit move along the OSRM route corridor toward the citizen coordinates. | `routing_service.py` (OSRM + vector corridor), `POST /api/simulation/step`, Socket.IO `responder.location_updated`.                         | The citizen's map shows the unit coming closer and its distance. When it is close, the page asks the citizen to show a light or shout.                                                                      |
+| **2:45 – 3:00** | **Shelter Reception & Safe Resolution**       | Click **Mark arrived**, then **Mark resolved**.                                                                    | Atomic SQLite transaction, `incident_events` audit append, `incident.response_state_changed`.                                               | The citizen sees that the SOS is closed. Zero orphaned records.                                                                                                                                             |
 
 ---
 
@@ -64,15 +64,10 @@ If network disruption or unexpected external API latency occurs during a live pr
 
 ---
 
-## 4. Developer Demo Controls Dock (`DevDemoControls`)
+## 4. Demo Controls
 
-Located in the bottom-right corner of the citizen screens (authorities use account menu → **Demo tools**), the floating developer dock provides 1-click tools for presentation management:
-
-- **⚡ Seed Demo Data:** Populates active Kolkata flood incidents, responders, and shelters.
-- **🗑️ Reset Database:** Cleans database state and restores a clean baseline.
-- **🚨 Fire Live SOS:** Submits a real emergency distress beacon from current device coordinates.
-- **📶 Drop Socket (5s):** Simulates a 5-second network outage to demonstrate automatic client recovery.
-- **⏱️ Telemetry Speed:** Toggles GPS movement simulation between 1x, 2x, and 5x speeds.
+- **Coordinators:** account menu → **Demo tools** has practice data, reset, a test SOS and a dropped connection.
+- **Citizens:** the account menu can switch sample alerts on and off.
 
 ---
 

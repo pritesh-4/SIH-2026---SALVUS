@@ -103,7 +103,7 @@ export const NotificationCenter = () => {
     close()
     navigate(
       role === 'CITIZEN'
-        ? `/citizen/emergency?incidentId=${item.incident_id}`
+        ? `/citizen/sos?incidentId=${item.incident_id}`
         : `/authority?incident=${item.incident_id}`
     )
   }

@@ -1,4 +1,4 @@
-import { forwardRef } from 'react'
+import { forwardRef, useId } from 'react'
 
 /**
  * Reusable Accessible Toggle Switch Component
@@ -11,12 +11,14 @@ export const Toggle = forwardRef(
       label,
       description,
       disabled = false,
-      id,
+      id: givenId,
       className = '',
       ...props
     },
     ref
   ) => {
+    const ownId = useId()
+    const id = givenId || ownId // The label works through it: a second click handler would undo the first
     const handleToggle = () => {
       if (disabled) return
       onChange?.(!checked)
@@ -29,14 +31,13 @@ export const Toggle = forwardRef(
             {label && (
               <label
                 htmlFor={id}
-                onClick={handleToggle}
-                className="text-xs sm:text-sm font-semibold text-salvus-text-primary block cursor-pointer"
+                className="text-sm font-semibold text-salvus-text-primary block cursor-pointer"
               >
                 {label}
               </label>
             )}
             {description && (
-              <p className="text-xs text-salvus-text-secondary mt-0.5 leading-relaxed">
+              <p className="text-sm text-salvus-text-secondary mt-0.5 leading-relaxed">
                 {description}
               </p>
             )}
@@ -50,8 +51,8 @@ export const Toggle = forwardRef(
           aria-checked={checked}
           disabled={disabled}
           onClick={handleToggle}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-salvus-info focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
-            checked ? 'bg-salvus-safe' : 'bg-salvus-muted'
+          className={`relative inline-flex h-6 w-11 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-salvus-info focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
+            checked ? 'bg-salvus-accent' : 'bg-salvus-border-strong'
           }`}
           {...props}
         >

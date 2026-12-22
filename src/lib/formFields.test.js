@@ -64,3 +64,9 @@ test('an edit sends only what changed, and an emptied list counts as a change', 
   assert.deepEqual(changedValues(FIELDS, GOOD, GOOD), {})
   assert.deepEqual(changedValues(FIELDS, { ...GOOD, beds: 20 }, { ...GOOD, beds: 20 }), {})
 })
+
+test('an emptied field is sent only when emptying it means something', () => {
+  const fields = [{ name: 'phone' }, { name: 'medicines', clearable: true }]
+  const initial = { phone: '100', medicines: 'Insulin' }
+  assert.deepEqual(changedValues(fields, { phone: '', medicines: '' }, initial), { medicines: '' })
+})

@@ -37,6 +37,8 @@ def get_osrm_base_url() -> str:
     return os.getenv("OSRM_BASE_URL", DEFAULT_OSRM_URL).rstrip("/")
 
 
+WALKING_KMH = 4.8
+
 # In-memory LRU/TTL Route Cache: {(lat1, lon1, lat2, lon2, profile): (RouteResponse, expire_time)}
 _ROUTE_CACHE: dict[tuple[float, float, float, float, str], tuple[RouteResponse, float]] = {}
 
@@ -81,7 +83,7 @@ def _generate_fallback_corridor(
     # Average operational speeds (km/h) in disaster response environments
     speed_kmh = 35.0  # default driving
     if profile == "walking":
-        speed_kmh = 4.8
+        speed_kmh = WALKING_KMH
     elif profile == "boat":
         speed_kmh = 24.0
 
@@ -272,6 +274,9 @@ async def get_route(
                 dist_meters = float(best_route.get("distance", 0.0))
                 dist_km = round(dist_meters / 1000.0, 2)
                 dur_seconds = float(best_route.get("duration", 0.0))
+                if osrm_profile == "walking" and dist_meters > dur_seconds * 2:
+                    # Nobody walks 2 m/s: the public OSRM server answers with driving times
+                    dur_seconds = round(dist_meters / (WALKING_KMH / 3.6), 1)
                 dur_minutes = round(dur_seconds / 60.0, 1)
 
                 # GeoJSON coordinates are [lon, lat] -> convert to Leaflet standard [lat, lon]

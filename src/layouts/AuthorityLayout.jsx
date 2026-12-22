@@ -1,11 +1,11 @@
 import { Suspense, useState } from 'react'
 import { Link, Outlet } from 'react-router-dom'
-import { FlaskConical, TriangleAlert } from 'lucide-react'
-import { AccountMenu } from '../components/authority/AccountMenu'
-import { AuthorityNav } from '../components/authority/AuthorityNav'
+import { ClipboardList, FlaskConical, House, TriangleAlert, Truck, UsersRound } from 'lucide-react'
 import { DemoToolsDialog } from '../components/authority/DemoToolsDialog'
+import { AccountMenu } from '../components/common/AccountMenu'
 import { ChangePasswordDialog } from '../components/common/ChangePasswordDialog'
 import { GlobalNotificationBanner } from '../components/common/GlobalNotificationBanner'
+import { PortalNav } from '../components/common/PortalNav'
 import { LiveBadge } from '../components/common/SimulatedBadge'
 import { NotificationCenter } from '../components/notifications/NotificationCenter'
 import { LoadingState } from '../components/ui'
@@ -46,6 +46,20 @@ export const AuthorityLayout = () => {
   const [isDemoToolsOpen, setIsDemoToolsOpen] = useState(false)
   const [isPasswordOpen, setIsPasswordOpen] = useState(false)
   const { dataStatus, demo, groups, incidents, refreshAll } = workspace
+  const places = [
+    {
+      to: '/authority',
+      label: 'Incidents',
+      Icon: ClipboardList,
+      end: true,
+      count: groups.needsAction.length,
+      countLabel: 'need action',
+    },
+    { to: '/authority/units', label: 'Units', Icon: Truck },
+    { to: '/authority/shelters', label: 'Shelters', Icon: House },
+    { to: '/authority/hazards', label: 'Hazards', Icon: TriangleAlert },
+    { to: '/authority/team', label: 'Team', Icon: UsersRound },
+  ]
 
   return (
     <div className="flex h-dvh flex-col bg-salvus-bg text-salvus-text-primary">
@@ -61,7 +75,7 @@ export const AuthorityLayout = () => {
         <Link to="/authority" className="flex min-h-11 items-center text-lg font-bold">
           Salvus
         </Link>
-        <AuthorityNav needsActionCount={groups.needsAction.length} />
+        <PortalNav places={places} />
         <div className="ml-auto flex items-center gap-1">
           {dataStatus.kind === 'live' && demo.isServerDemo !== null && <LiveBadge />}
           <NotificationCenter />
@@ -83,7 +97,7 @@ export const AuthorityLayout = () => {
         </Suspense>
       </main>
 
-      <AuthorityNav needsActionCount={groups.needsAction.length} isBottomBar />
+      <PortalNav places={places} isBottomBar />
 
       {isPasswordOpen && (
         <ChangePasswordDialog

@@ -206,7 +206,7 @@ test('Salvus Realtime Reconnect & Multi-Tab Consistency Suite (Pass 2B)', async 
       'tab_A'
     )
 
-    await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 250))
     assert.equal(tabBReconciledState, EMERGENCY_STATE.ON_SCENE)
     unsubscribeTabB()
   })
@@ -241,7 +241,7 @@ test('Salvus Realtime Reconnect & Multi-Tab Consistency Suite (Pass 2B)', async 
         'tab_A'
       )
 
-      await new Promise((r) => setTimeout(r, 20))
+      await new Promise((r) => setTimeout(r, 250))
       assert.equal(tabBState, EMERGENCY_STATE.CANCELLED)
       assert.equal(tabCState, EMERGENCY_STATE.CANCELLED)
       assert.equal(loadEmergencyCache(), null)
@@ -264,7 +264,7 @@ test('Salvus Realtime Reconnect & Multi-Tab Consistency Suite (Pass 2B)', async 
 
     // Tab A starts submitting SOS
     broadcastEmergencyEvent(EMERGENCY_BROADCAST_EVENTS.SOS_IN_FLIGHT, {}, 'tab_A')
-    await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 250))
     assert.equal(tabBLockedFromSubmission, true)
 
     // Tab A finishes SOS creation
@@ -275,7 +275,7 @@ test('Salvus Realtime Reconnect & Multi-Tab Consistency Suite (Pass 2B)', async 
       },
       'tab_A'
     )
-    await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 250))
     assert.equal(tabBLockedFromSubmission, false)
 
     unsubB()

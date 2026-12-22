@@ -1,13 +1,11 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { emergencyFlowData } from '../../../data/emergencyFlow'
 import {
   fetchActiveIncident,
   updateIncidentStatus,
-  createIncident,
   fetchIncidentAssignments,
   fetchResponders,
 } from '../../../services/api'
-import { fetchCitizenProfile, fetchEmergencyContacts } from '../../../services/profileService'
+import { fetchEmergencyContacts } from '../../../services/profileService'
 import {
   joinRoom,
   leaveRoom,
@@ -16,26 +14,18 @@ import {
 } from '../../../lib/realtime/socket'
 import {
   watchEmergencyLocation,
-  getCurrentLocation,
   createLocationModel,
-  createLandmarkLocation,
   formatCoordinates,
   INITIAL_LOCATION_STATE,
-  LANDMARKS,
 } from '../../../lib/location'
-import { haversineDistanceKm, RouteManager } from '../../../services/routingService'
 import {
   EMERGENCY_STATE,
-  STATE_ORDER,
   normalizeToUiState,
   validateTransition,
   isTerminalState,
   shouldAcceptStatusUpdate,
   hasUnitAssigned,
   incidentStateFromEvent,
-  getNextState,
-  getPreviousState,
-  deriveTimelineSteps,
 } from '../../../lib/stateMachine'
 import {
   EMERGENCY_CACHE_KEY,
@@ -43,8 +33,6 @@ import {
   loadEmergencyCache,
   clearEmergencyCache,
   isCacheStale,
-  formatSyncFreshness,
-  generateIdempotencyKey,
 } from '../../../lib/emergencyCache'
 import {
   broadcastEmergencyEvent,
@@ -52,25 +40,11 @@ import {
   EMERGENCY_BROADCAST_EVENTS,
 } from '../../../lib/emergencyBroadcast'
 
-// Re-export constants for downstream consumer convenience
-export { STATE_ORDER }
-
-// State duration map in seconds for demo progression
-export const STATE_DURATIONS = Object.freeze({
-  SOS_ACTIVE: 3,
-  TRIAGING: 3.5,
-  VERIFIED: 2.5,
-  ASSIGNED: 3.5,
-  EN_ROUTE: 4.5,
-  NEARBY: 3.5,
-  ON_SCENE: 3.5,
-  RESOLVED: 4,
-})
-
-export const useEmergencyState = (
-  initialState = EMERGENCY_STATE.SOS_ACTIVE,
-  activeIncidentId = null
-) => {
+/**
+ * Follows one SOS from "received" to "closed". The server is the source of truth: the cache only
+ * bridges the time until it answers, and everything returned here comes from it.
+ */
+export const useEmergencyState = (activeIncidentId = null) => {
   // 1. Initial non-blocking hydration: Load recovery hint from cache immediately to prevent layout pop
   const cachedRecoveryHint = useMemo(() => loadEmergencyCache(), [])
 
@@ -87,7 +61,7 @@ export const useEmergencyState = (
     if (cachedRecoveryHint?.lastKnownStatus) {
       return normalizeToUiState(cachedRecoveryHint.lastKnownStatus)
     }
-    return normalizeToUiState(initialState)
+    return EMERGENCY_STATE.SOS_ACTIVE
   })
 
   // Explicit rehydration tracking to eliminate UI ambiguity & avoid premature safe/home flashes
@@ -98,24 +72,14 @@ export const useEmergencyState = (
   }) // 'rehydrated' | 'no_active_emergency' | 'resolved' | 'cancelled' | 'offline_unconfirmed' | 'restoring_hint' | null
 
   const [lastSyncedAt, setLastSyncedAt] = useState(() => cachedRecoveryHint?.lastSyncedAt || null)
-  const [submittingState, setSubmittingState] = useState('idle') // 'idle' | 'submitting' | 'success' | 'failure' | 'conflict'
-  const [isPeerSubmittingSos, setIsPeerSubmittingSos] = useState(false)
   const [reconnectRestoredNotice, setReconnectRestoredNotice] = useState(false)
-  const [isAutoPlaying, setIsAutoPlaying] = useState(false)
-  const [simulationSpeed, setSimulationSpeed] = useState(1) // 1x, 1.5x, 2x
-  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false)
-  const [locationStatus, setLocationStatus] = useState('ACTIVE') // ACTIVE, ACQUIRING, RETRYING
   const [connectivityStatus, setConnectivityStatus] = useState('CONNECTED') // CONNECTED, LIMITED_CONNECTION, OFFLINE, RECONNECTING
   const [userLocation, setUserLocation] = useState(
     () => cachedRecoveryHint?.cachedUserLocation || INITIAL_LOCATION_STATE
   )
 
   const [emergencyContacts, setEmergencyContacts] = useState([])
-  const [citizenProfile, setCitizenProfile] = useState(null)
 
-  // Current active SOS idempotency key (stable across retries of the SAME emergency submission)
-  const pendingSosIdempotencyKeyRef = useRef(null)
-  const routeManagerRef = useRef(new RouteManager(30))
   const stopLocationWatchRef = useRef(null)
   const assignedResponderRef = useRef(assignedResponder)
   const currentStateRef = useRef(currentState)
@@ -136,39 +100,17 @@ export const useEmergencyState = (
     liveIncidentRef.current = liveIncident
   }, [liveIncident])
 
-  // Profile and contacts bootstrap
   useEffect(() => {
     let isMounted = true
-    Promise.all([fetchEmergencyContacts(), fetchCitizenProfile()]).then(([contRes, profRes]) => {
-      if (!isMounted) return
-      if (contRes.success && Array.isArray(contRes.data)) {
-        setEmergencyContacts(contRes.data)
-      }
-      if (profRes.success && profRes.data) {
-        setCitizenProfile(profRes.data)
+    fetchEmergencyContacts().then((result) => {
+      if (isMounted && result.success && Array.isArray(result.data)) {
+        setEmergencyContacts(result.data)
       }
     })
     return () => {
       isMounted = false
     }
   }, [])
-
-  // Auto-acquire real device GPS on initial mount if not already populated
-  useEffect(() => {
-    let isMounted = true
-    if (!cachedRecoveryHint?.cachedUserLocation?.latitude) {
-      getCurrentLocation({ timeout: 6000 }).then((locResult) => {
-        if (!isMounted) return
-        if (locResult.success && locResult.model) {
-          setUserLocation(locResult.model)
-          setLocationStatus('ACTIVE')
-        }
-      })
-    }
-    return () => {
-      isMounted = false
-    }
-  }, [cachedRecoveryHint])
 
   // -------------------------------------------------------------------------
   // 2. Unified Authoritative Rehydration Engine: rehydrateEmergency(incidentId)
@@ -333,13 +275,6 @@ export const useEmergencyState = (
         message.type === EMERGENCY_BROADCAST_EVENTS.CACHE_PURGED
       ) {
         rehydrateEmergency(message.payload?.incidentId || effectiveIncidentId, true)
-      } else if (message.type === EMERGENCY_BROADCAST_EVENTS.SOS_IN_FLIGHT) {
-        setIsPeerSubmittingSos(true)
-      } else if (message.type === EMERGENCY_BROADCAST_EVENTS.SOS_COMPLETED) {
-        setIsPeerSubmittingSos(false)
-        if (!effectiveIncidentId && message.payload?.incidentId) {
-          rehydrateEmergency(message.payload.incidentId, false)
-        }
       }
     })
 
@@ -416,7 +351,13 @@ export const useEmergencyState = (
       setCurrentState(incomingUiState)
       const updatedInc =
         payload.incident ||
-        (liveIncidentRef.current ? { ...liveIncidentRef.current, status } : null)
+        (liveIncidentRef.current
+          ? {
+              ...liveIncidentRef.current,
+              status,
+              updated_at: updatedAt || liveIncidentRef.current.updated_at,
+            }
+          : null)
       setLiveIncident(updatedInc)
       setLastSyncedAt(new Date().toISOString())
 
@@ -430,6 +371,7 @@ export const useEmergencyState = (
         incidentId: effectiveIncidentId,
         status,
       })
+      rehydrateEmergency(effectiveIncidentId, true) // Brings the times of the steps
     }
 
     const handleResponderLocation = (payload) => {
@@ -572,8 +514,11 @@ export const useEmergencyState = (
   // -------------------------------------------------------------------------
   // 5. Emergency Mode Geolocation Watcher
   // -------------------------------------------------------------------------
+  const openIncidentId = liveIncident?.id || null
+  const isSos = liveIncident?.is_sos !== false
   useEffect(() => {
-    if (isTerminalState(currentState)) {
+    // GPS runs only while an SOS is open, never for an ordinary report or just because this page is
+    if (!openIncidentId || !isSos || isTerminalState(currentState)) {
       if (stopLocationWatchRef.current) {
         stopLocationWatchRef.current()
         stopLocationWatchRef.current = null
@@ -584,11 +529,8 @@ export const useEmergencyState = (
     stopLocationWatchRef.current = watchEmergencyLocation(
       (locModel) => {
         setUserLocation(locModel)
-        setLocationStatus('ACTIVE')
       },
-      (err) => {
-        setLocationStatus(err.status || 'TEMPORARILY UNAVAILABLE')
-      }
+      (err) => console.warn('[Citizen SOS] No GPS position:', err.message)
     )
 
     return () => {
@@ -597,431 +539,40 @@ export const useEmergencyState = (
         stopLocationWatchRef.current = null
       }
     }
-  }, [currentState])
+  }, [currentState, openIncidentId, isSos])
 
   // -------------------------------------------------------------------------
-  // 6. Computed Metadata & Live Distance/ETA
+  // 6. Cancel
   // -------------------------------------------------------------------------
-  const currentInfo = useMemo(() => {
-    return emergencyFlowData.states[currentState] || emergencyFlowData.states.SOS_ACTIVE
-  }, [currentState])
-
-  const currentInstructions = useMemo(() => {
-    return (
-      emergencyFlowData.instructions[currentState] ||
-      emergencyFlowData.instructions.SOS_ACTIVE ||
-      []
-    )
-  }, [currentState])
-
-  const dynamicDistanceKm = useMemo(() => {
-    if (
-      assignedResponder?.latitude &&
-      assignedResponder?.longitude &&
-      liveIncident?.latitude &&
-      liveIncident?.longitude
-    ) {
-      return haversineDistanceKm(
-        assignedResponder.latitude,
-        assignedResponder.longitude,
-        liveIncident.latitude,
-        liveIncident.longitude
-      )
-    }
-    return null
-  }, [assignedResponder, liveIncident])
-
-  const distanceText = useMemo(() => {
-    if (dynamicDistanceKm !== null) {
-      return dynamicDistanceKm < 0.1 ? '< 100m' : `${dynamicDistanceKm} km`
-    }
-    return currentInfo.distanceText || '1.4 km'
-  }, [dynamicDistanceKm, currentInfo])
-
-  const etaMinutes = useMemo(() => {
-    if (dynamicDistanceKm !== null) {
-      const speedKmh = assignedResponder?.capability === 'FLOOD_BOAT' ? 24 : 35
-      return Math.max(1, Math.round((dynamicDistanceKm / speedKmh) * 60))
-    }
-    if (typeof currentInfo.etaMinutes !== 'undefined') {
-      return currentInfo.etaMinutes
-    }
-    return 5
-  }, [dynamicDistanceKm, assignedResponder, currentInfo])
-
-  const responderPos = useMemo(() => {
-    if (currentState === 'NEARBY') return { x: 62, y: 38 }
-    if (currentState === 'ON_SCENE' || currentState === 'RESOLVED') return { x: 68, y: 34 }
-    if (currentState === 'EN_ROUTE') return { x: 44, y: 55 }
-    return currentInfo.responderPos || { x: 22, y: 76 }
-  }, [currentState, currentInfo])
-
-  const focalCategory = useMemo(() => {
-    switch (currentState) {
-      case 'SOS_ACTIVE':
-      case 'TRIAGING':
-      case 'VERIFIED':
-        return 'triage'
-      case 'ASSIGNED':
-      case 'EN_ROUTE':
-        return 'tracking'
-      case 'NEARBY':
-        return 'proximity'
-      case 'ON_SCENE':
-        return 'on_scene'
-      case 'RESOLVED':
-        return 'resolved'
-      case 'CANCELLED':
-        return 'cancelled'
-      default:
-        return 'triage'
-    }
-  }, [currentState])
-
-  const dynamicIncident = useMemo(() => {
-    if (liveIncident) {
-      const incLat = typeof liveIncident.latitude === 'number' ? liveIncident.latitude : null
-      const incLon = typeof liveIncident.longitude === 'number' ? liveIncident.longitude : null
-
-      return {
-        id: liveIncident.ticket_id || liveIncident.id || 'INC-ACTIVE',
-        rawId: liveIncident.id,
-        category:
-          liveIncident.type === 'flood'
-            ? 'Flood / Water Inundation'
-            : (liveIncident.type || 'EMERGENCY').replace('_', ' ').toUpperCase(),
-        severity: liveIncident.severity || 'CRITICAL',
-        status: liveIncident.status,
-        timestamp: liveIncident.created_at
-          ? new Date(liveIncident.created_at).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            }) + ' IST'
-          : 'Just now',
-        affectedEstimate: `${liveIncident.affected_count || 1} People at Risk`,
-        description: liveIncident.description,
-        userLocation: {
-          address: liveIncident.location_name || userLocation.address || 'Detected Location',
-          coordinates:
-            incLat !== null && incLon !== null
-              ? formatCoordinates(incLat, incLon)
-              : userLocation.coordinates || 'Coordinates unavailable',
-          accuracy:
-            userLocation.accuracyLabel ||
-            (userLocation.isFallback ? 'Approximate (Landmark)' : 'GPS Verified'),
-          accuracyLabel: userLocation.accuracyLabel,
-          status: userLocation.status || 'ACTIVE',
-          source: userLocation.source,
-          isFallback: userLocation.isFallback,
-        },
-      }
-    }
-    return {
-      ...emergencyFlowData.incident,
-      userLocation,
-    }
-  }, [liveIncident, userLocation])
-
-  const dynamicResponder = useMemo(() => {
-    if (assignedResponder) {
-      return {
-        unitName: assignedResponder.unit_name || 'NDRF Unit 4',
-        lead: assignedResponder.team_lead || 'Capt. A. Roy',
-        vehicle: assignedResponder.vehicle_type || 'Gemini Z-Craft Inflatable',
-        channel: assignedResponder.radio_channel || 'VHF Ch. 4',
-        status: assignedResponder.status || 'ASSIGNED',
-      }
-    }
-    return emergencyFlowData.responder
-  }, [assignedResponder])
-
-  const timelineSteps = useMemo(() => {
-    return deriveTimelineSteps(
-      currentState,
-      liveIncident?.events || [],
-      liveIncident?.created_at || null
-    )
-  }, [currentState, liveIncident])
-
-  const syncFreshnessText = useMemo(() => {
-    return formatSyncFreshness(lastSyncedAt)
-  }, [lastSyncedAt])
-
-  const isStale = useMemo(() => {
-    return isCacheStale({ lastSyncedAt }, 20)
-  }, [lastSyncedAt])
-
-  // -------------------------------------------------------------------------
-  // 7. Action Handlers with State-Machine Transition Protection & Idempotency
-  // -------------------------------------------------------------------------
-  const goToNextState = useCallback(() => {
-    setCurrentState((prev) => {
-      const next = getNextState(prev)
-      if (next) {
-        return next
-      }
-      return prev
-    })
-  }, [])
-
-  const goToPrevState = useCallback(() => {
-    setCurrentState((prev) => {
-      const previous = getPreviousState(prev)
-      if (previous) {
-        return previous
-      }
-      return prev
-    })
-  }, [])
-
-  const selectState = useCallback((targetKey) => {
-    const targetUi = normalizeToUiState(targetKey)
-    if (!targetUi) return
-
-    setCurrentState((prev) => {
-      if (validateTransition(prev, targetUi)) {
-        return targetUi
-      }
-      console.warn(
-        `[Citizen State Machine] Rejected invalid transition attempt: ${prev} → ${targetUi}`
-      )
-      return prev
-    })
-  }, [])
-
-  const openCancelModal = useCallback(() => {
-    if (isTerminalState(currentState)) {
-      return
-    }
-    setIsCancelModalOpen(true)
-  }, [currentState])
-
-  const closeCancelModal = useCallback(() => {
-    setIsCancelModalOpen(false)
-  }, [])
-
-  const confirmCancelEmergency = useCallback(async () => {
-    setIsAutoPlaying(false)
-    setIsCancelModalOpen(false)
-
+  const cancelEmergency = useCallback(async () => {
     if (!validateTransition(currentState, EMERGENCY_STATE.CANCELLED)) {
-      console.warn(
-        `[Citizen State Machine] Cannot cancel incident from terminal state: ${currentState}`
-      )
-      return
+      return { success: false, error: { message: 'This SOS is already closed.' } }
     }
-
-    const targetId = incidentId || effectiveIncidentId || liveIncident?.id
-
-    if (targetId) {
-      try {
-        const res = await updateIncidentStatus(targetId, 'CANCELLED', 'citizen')
-        if (!res.success) {
-          // If backend rejected because state is already resolved/terminal
-          console.warn('[Citizen State Machine] Cancellation rejected by server:', res.error)
-          await rehydrateEmergency(targetId, true)
-          return
-        }
-      } catch (err) {
-        console.error('Failed to cancel incident on backend:', err)
-        await rehydrateEmergency(targetId, true)
-        return
-      }
+    const result = await updateIncidentStatus(openIncidentId, 'CANCELLED', 'citizen')
+    if (!result.success) {
+      await rehydrateEmergency(openIncidentId, true)
+      return result
     }
-
     setCurrentState(EMERGENCY_STATE.CANCELLED)
     clearEmergencyCache()
     broadcastEmergencyEvent(EMERGENCY_BROADCAST_EVENTS.EMERGENCY_CANCELLED, {
-      incidentId: targetId,
+      incidentId: openIncidentId,
     })
-  }, [currentState, effectiveIncidentId, incidentId, liveIncident?.id, rehydrateEmergency])
-
-  const resetEmergency = useCallback(() => {
-    setIsAutoPlaying(false)
-    setIsCancelModalOpen(false)
-    clearEmergencyCache()
-    pendingSosIdempotencyKeyRef.current = null
-    routeManagerRef.current.clear()
-    setIncidentId(null)
-    setLiveIncident(null)
-    setAssignedResponder(null)
-    setCurrentState(EMERGENCY_STATE.SOS_ACTIVE)
-    setLocationStatus('ACTIVE')
-    setConnectivityStatus('CONNECTED')
-    setSubmittingState('idle')
-    broadcastEmergencyEvent(EMERGENCY_BROADCAST_EVENTS.CACHE_PURGED)
-  }, [])
-
-  // Trigger real server-authoritative emergency SOS with stable idempotency key & cross-tab race protection
-  const triggerSos = useCallback(async () => {
-    if (submittingState === 'submitting' || isPeerSubmittingSos) {
-      console.warn('[Citizen SOS] Submission already in progress. Ignoring duplicate click.')
-      return
-    }
-
-    setIsAutoPlaying(false)
-    setIsCancelModalOpen(false)
-    setSubmittingState('submitting')
-    broadcastEmergencyEvent(EMERGENCY_BROADCAST_EVENTS.SOS_IN_FLIGHT)
-
-    // Maintain stable idempotency key across retries of the SAME logical SOS trigger
-    if (!pendingSosIdempotencyKeyRef.current) {
-      pendingSosIdempotencyKeyRef.current = generateIdempotencyKey('sos_cit')
-    }
-    const idempotencyKey = pendingSosIdempotencyKeyRef.current
-
-    try {
-      // 1. Acquire real GPS coordinates (or fallback to user-selected location)
-      const loc = await getCurrentLocation({ timeout: 6000, force: true })
-      let lat = null
-      let lng = null
-      let locModel = null
-
-      if (loc.success && typeof loc.latitude === 'number' && typeof loc.longitude === 'number') {
-        lat = loc.latitude
-        lng = loc.longitude
-        locModel =
-          loc.model ||
-          createLocationModel({
-            latitude: lat,
-            longitude: lng,
-            accuracy: loc.accuracyM,
-            source: 'BROWSER',
-            permission: 'GRANTED',
-            status: 'ACTIVE',
-          })
-      } else if (userLocation?.latitude != null && userLocation?.longitude != null) {
-        lat = userLocation.latitude
-        lng = userLocation.longitude
-        locModel = userLocation
-      } else {
-        const fallbackLandmark = LANDMARKS[0]
-        lat = fallbackLandmark.latitude
-        lng = fallbackLandmark.longitude
-        locModel = createLandmarkLocation(fallbackLandmark, loc.model?.permission || 'DENIED')
-      }
-
-      if (locModel) {
-        setUserLocation(locModel)
-        setLocationStatus('ACTIVE')
-      }
-
-      const reporterName = citizenProfile?.full_name || 'Citizen User'
-      const reporterPhone = citizenProfile?.phone || null
-      const emergencyId = citizenProfile?.emergency_id || 'SLV-CIT-7829'
-
-      const result = await createIncident({
-        type: 'flood',
-        severity: 'CRITICAL',
-        description: `Emergency SOS Beacon [${emergencyId}] — Immediate Rescue Requested`,
-        reporter_name: reporterName,
-        reporter_phone: reporterPhone,
-        latitude: lat,
-        longitude: lng,
-        affected_count: 1,
-        is_sos: true,
-        idempotency_key: idempotencyKey,
-      })
-
-      if (result.success && result.data) {
-        setSubmittingState('success')
-        pendingSosIdempotencyKeyRef.current = null // Completed successfully; reset key for future legitimate emergency
-        setIncidentId(result.data.id)
-        setLiveIncident(result.data)
-        const uiState = normalizeToUiState(result.data.status)
-        setCurrentState(uiState)
-        saveEmergencyCache(result.data, null)
-        broadcastEmergencyEvent(EMERGENCY_BROADCAST_EVENTS.SOS_COMPLETED, {
-          incidentId: result.data.id,
-        })
-      } else {
-        // If an active incident exists (e.g. 409 Conflict), recover authoritative emergency
-        if (result.error?.code === 'ACTIVE_INCIDENT_EXISTS' || result.error?.status === 409) {
-          setSubmittingState('conflict')
-          await rehydrateEmergency(result.data?.id || null)
-        } else {
-          setSubmittingState('failure')
-        }
-        broadcastEmergencyEvent(EMERGENCY_BROADCAST_EVENTS.SOS_COMPLETED, {
-          incidentId: result.data?.id || null,
-        })
-      }
-    } catch (err) {
-      console.error('[Citizen SOS] Error during SOS broadcast:', err)
-      setSubmittingState('failure')
-      broadcastEmergencyEvent(EMERGENCY_BROADCAST_EVENTS.SOS_COMPLETED, { incidentId: null })
-    }
-  }, [citizenProfile, isPeerSubmittingSos, rehydrateEmergency, submittingState, userLocation])
-
-  // Trigger real live demo incident (alias for triggerSos)
-  const triggerLiveDemoSos = useCallback(async () => {
-    return triggerSos()
-  }, [triggerSos])
-
-  // Auto-play simulation effect: drives canonical state machine
-  useEffect(() => {
-    if (!isAutoPlaying) return
-
-    const baseDuration = STATE_DURATIONS[currentState] || 3
-    const durationMs = (baseDuration * 1000) / simulationSpeed
-
-    const timer = setTimeout(() => {
-      setCurrentState((prev) => {
-        const next = getNextState(prev)
-        if (next) {
-          return next
-        } else {
-          setIsAutoPlaying(false)
-          return prev
-        }
-      })
-    }, durationMs)
-
-    return () => clearTimeout(timer)
-  }, [isAutoPlaying, currentState, simulationSpeed])
+    return result
+  }, [currentState, openIncidentId, rehydrateEmergency])
 
   return {
-    incidentId,
     currentState,
-    currentInfo,
-    focalCategory,
-    etaMinutes,
-    distanceText,
-    responderPos,
-    locationStatus,
-    setLocationStatus,
+    incident: liveIncident,
+    responder: assignedResponder,
+    userLocation,
+    emergencyContacts,
     connectivityStatus,
-    setConnectivityStatus,
     isRehydrating,
     rehydrationOutcome,
-    isPeerSubmittingSos,
     reconnectRestoredNotice,
-    submittingState,
     lastSyncedAt,
-    syncFreshnessText,
-    isStale,
-    isAutoPlaying,
-    simulationSpeed,
-    setSimulationSpeed,
-    isCancelModalOpen,
-    openCancelModal,
-    closeCancelModal,
-    confirmCancelEmergency,
-    incident: dynamicIncident,
-    aiTriage: emergencyFlowData.aiTriage,
-    responder: dynamicResponder,
-    routes: emergencyFlowData.routes,
-    emergencyContacts,
-    citizenProfile,
-    timelineSteps,
-    instructions: currentInstructions,
-    setCurrentState: selectState,
-    goToNextState,
-    goToPrevState,
-    resetEmergency,
-    triggerSos,
-    triggerLiveDemoSos,
+    cancelEmergency,
     rehydrateEmergency,
-    toggleAutoPlay: () => setIsAutoPlaying((prev) => !prev),
   }
 }

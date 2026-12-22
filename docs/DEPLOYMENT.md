@@ -120,7 +120,7 @@ VITE_WS_URL=https://salvus-backend.onrender.com
 
 ### 4.3 SPA Client-Side Routing:
 
-Vercel requires rewrite rules so direct navigations or page refreshes on routes like `/authority` or `/citizen/emergency` do not return HTTP 404. This is pre-configured in [`vercel.json`](../vercel.json):
+Vercel requires rewrite rules so direct navigations or page refreshes on routes like `/authority` or `/citizen/sos` do not return HTTP 404. This is pre-configured in [`vercel.json`](../vercel.json):
 
 ```json
 {

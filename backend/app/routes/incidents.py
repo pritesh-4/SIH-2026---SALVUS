@@ -109,11 +109,8 @@ async def create_incident(
                     recipient_role=UserRole.CITIZEN,
                     type=NotificationType.SOS_RECEIVED,
                     priority=NotificationPriority.CRITICAL,
-                    title="Distress Beacon Active",
-                    message=(
-                        f"SOS distress beacon #{incident.ticket_id} received. "
-                        f"Live rescue tracking and dispatch telemetry active."
-                    ),
+                    title="Your SOS was received",
+                    message=f"A coordinator is reading {incident.ticket_id} now.",
                     incident_id=incident.id,
                     dedup_key=f"incident:{incident.id}:sos_received",
                     metadata={"ticket_id": incident.ticket_id, "is_sos": True},
@@ -125,11 +122,8 @@ async def create_incident(
                     recipient_role=UserRole.CITIZEN,
                     type=NotificationType.INCIDENT_CREATED,
                     priority=NotificationPriority.IMPORTANT,
-                    title="Emergency Incident Logged",
-                    message=(
-                        f"Incident #{incident.ticket_id} ({incident.type.upper()}) "
-                        f"registered with emergency operations."
-                    ),
+                    title="Your report was received",
+                    message=f"A coordinator will check {incident.ticket_id}.",
                     incident_id=incident.id,
                     dedup_key=f"incident:{incident.id}:created",
                     metadata={"ticket_id": incident.ticket_id, "is_sos": False},

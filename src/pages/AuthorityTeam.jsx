@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { AuthorityPage } from '../components/authority/AuthorityPage'
+import { PortalPage } from '../components/common/PortalPage'
 import { TeamTable } from '../components/authority/TeamTable'
 import { FormDialog } from '../components/common/FormDialog'
 import { Button, ErrorState, LoadingState } from '../components/ui'
@@ -39,7 +39,7 @@ export const AuthorityTeam = () => {
   }
 
   return (
-    <AuthorityPage
+    <PortalPage
       title="Team"
       description="People who can sign in as staff."
       action={
@@ -80,7 +80,7 @@ export const AuthorityTeam = () => {
           onClose={close}
         />
       )}
-    </AuthorityPage>
+    </PortalPage>
   )
 }
 

@@ -189,3 +189,13 @@ This document formally records foundational architectural decisions, rationale, 
 - **Why:** One next step per incident, live updates continue while changing page, and Back, reload and shared links work.
 - **Trade-offs:** All authority data loads on every authority page, also where only part of it is shown.
 - **Status:** **Active / Implemented ✅**
+
+---
+
+## ADR-019: A Citizen App Without Invented Data
+
+- **Context:** The citizen pages showed made-up arrival times and team details, sent an SOS from a default landmark when GPS failed, and treated an ordinary report as an open SOS.
+- **Decision:** Show only what the server or the phone really knows. Without a position the citizen must choose one. `/api/incidents/active` returns an SOS only. GPS is read after a tap, and continuously only while an SOS is open.
+- **Why:** A wrong place or a false arrival time can cost a life, and a missing one can be asked for or called in.
+- **Trade-offs:** The SOS page shows a straight-line distance and no arrival time.
+- **Status:** **Active / Implemented ✅**

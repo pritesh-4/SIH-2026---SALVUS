@@ -1,6 +1,7 @@
 /**
  * The logic behind FormDialog. A field is
- * { name, label, type, required, min, max, minLength, integer, options, helperText, showIf, check }.
+ * { name, label, type, required, min, max, minLength, integer, options, helperText, showIf, check,
+ * clearable }. Emptying a field sends nothing, unless it is a list or `clearable`.
  * Values are kept as the strings the inputs hold and become numbers or lists only when sent.
  */
 
@@ -48,7 +49,7 @@ const toSend = (field, value) => {
       .filter(Boolean)
   }
   // A password is sent exactly as it was typed
-  return field.type === 'password' ? value : String(value).trim()
+  return field.type === 'password' ? value : String(value ?? '').trim()
 }
 
 /**
@@ -58,10 +59,10 @@ const toSend = (field, value) => {
 export const changedValues = (fields, values, initial = null) =>
   Object.fromEntries(
     shownFields(fields, values)
-      .filter(({ name, type }) =>
+      .filter(({ name, type, clearable }) =>
         initial
           ? String(values[name] ?? '') !== String(initial[name] ?? '') &&
-            (type === 'list' || !isBlank(values[name]))
+            (type === 'list' || clearable || !isBlank(values[name]))
           : !isBlank(values[name])
       )
       .map((field) => [field.name, toSend(field, values[field.name])])

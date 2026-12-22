@@ -161,6 +161,17 @@ async def test_osrm_optimal_route_mock():
     assert route.coordinates[0] == [22.5726, 88.3639]
     assert route.coordinates[-1] == [22.5800, 88.4350]
 
+    # The same answer for a walk: 4.2 km can't take 9 minutes on foot
+    walk = await get_route(
+        origin_lat=22.5726,
+        origin_lon=88.3639,
+        dest_lat=22.5800,
+        dest_lon=88.4350,
+        profile=RouteProfile.WALKING,
+        client=mock_client,
+    )
+    assert 50 < walk.duration_minutes < 55
+
 
 @pytest.mark.asyncio
 async def test_osrm_timeout_resilience():

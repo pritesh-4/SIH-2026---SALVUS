@@ -29,9 +29,9 @@ This document tracks completed engineering deliverables, current operational foc
   - [x] Situational Leaflet map with flood hydro-contours and in-app shelter safe route guidance.
   - [x] Categorized advisory feed with Critical, Warning, and Watch filters.
   - [x] Emergency Profile with verified identity, medical passport, and siren testing.
-- [x] **8-State Progressive Emergency Journey (`/citizen/emergency`):**
+- [x] **8-State Progressive Emergency Journey (`/citizen/sos`):**
   - [x] Full state lifecycle (`SOS_ACTIVE` $\rightarrow$ `TRIAGING` $\rightarrow$ `VERIFIED` $\rightarrow$ `ASSIGNED` $\rightarrow$ `EN_ROUTE` $\rightarrow$ `NEARBY` $\rightarrow$ `ON_SCENE` $\rightarrow$ `RESOLVED`).
-  - [x] Tactical Rescue Radar with animated vessel telemetry and dynamic ETA countdown.
+  - [x] Map with the assigned unit's real position and straight-line distance.
   - [x] Urgent proximity signaling guidance (<100m) with torch/whistle visual cues.
   - [x] Safeguarded cancellation confirmation with instant re-trigger support.
 

@@ -411,6 +411,14 @@ export const sortPlacesForCategory = (places, filterId = 'all') => {
   })
 }
 
+/** Map services list one hospital twice, also as an ambulance station. One entry is enough. */
+const withoutRepeats = (places) => {
+  const keyOf = (place) =>
+    `${place.name}|${place.latitude.toFixed(3)},${place.longitude.toFixed(3)}`
+  const others = new Set(places.filter((p) => p.category !== 'emergency').map(keyOf))
+  return places.filter((p) => p.category !== 'emergency' || !others.has(keyOf(p)))
+}
+
 /**
  * Load nearby places with client normalization and structured state.
  */
@@ -444,9 +452,9 @@ export const loadNearbyPlaces = async ({
 
   if (res.success) {
     const rawList = Array.isArray(res.data) ? res.data : []
-    const normalized = rawList
-      .map((p) => normalizePlace(p, latitude, longitude))
-      .filter((p) => p !== null)
+    const normalized = withoutRepeats(
+      rawList.map((p) => normalizePlace(p, latitude, longitude)).filter((p) => p !== null)
+    )
 
     return {
       success: true,

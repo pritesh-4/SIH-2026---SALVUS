@@ -556,7 +556,9 @@ async def get_active_incident_for_user(
     user: AuthenticatedUser | None = None,
     incident_id: str | None = None,
 ) -> tuple[IncidentResponse | None, ResponderResponse | None, bool]:
-    """Find the caller's current emergency as (incident, responder, is_terminal).
+    """Find the caller's open SOS as (incident, responder, is_terminal).
+
+    An ordinary report is not an emergency: it must never take the place of an SOS.
 
     `incident_id` is only a hint: it is ignored unless the caller may see that incident.
     """
@@ -575,7 +577,8 @@ async def get_active_incident_for_user(
         cursor = await db.execute(
             """
             SELECT id FROM incidents
-            WHERE (reporter_id = ? AND status NOT IN ('RESOLVED', 'CANCELLED')) OR id = ?
+            WHERE is_sos = 1
+                AND ((reporter_id = ? AND status NOT IN ('RESOLVED', 'CANCELLED')) OR id = ?)
             ORDER BY status IN ('RESOLVED', 'CANCELLED'), created_at DESC LIMIT 1
             """,
             (user.user_id, user.scoped_incident_id),

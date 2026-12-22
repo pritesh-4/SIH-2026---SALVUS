@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { AuthorityPage } from '../components/authority/AuthorityPage'
+import { PortalPage } from '../components/common/PortalPage'
 import { UnitTable } from '../components/authority/UnitTable'
 import { FormDialog } from '../components/common/FormDialog'
 import { Button, EmptyState, LoadingState } from '../components/ui'
@@ -41,7 +41,7 @@ export const AuthorityUnits = () => {
   }
 
   return (
-    <AuthorityPage
+    <PortalPage
       title="Units"
       description={`${freeCount} of ${units.length} units are free.`}
       action={addButton}
@@ -60,7 +60,7 @@ export const AuthorityUnits = () => {
           onClose={() => setEditing(null)}
         />
       )}
-    </AuthorityPage>
+    </PortalPage>
   )
 }
 

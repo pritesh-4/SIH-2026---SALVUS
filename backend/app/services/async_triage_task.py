@@ -172,10 +172,10 @@ async def run_async_ai_triage(
                         recipient_role=UserRole.CITIZEN,
                         type=NotificationType.TRIAGE_COMPLETED,
                         priority=NotificationPriority.INFO,
-                        title="Distress Assessment Completed",
+                        title="First check done",
                         message=(
-                            f"Emergency #{fresh_incident.ticket_id} triage completed "
-                            f"({assessment.severity.value} priority). Operational dispatch active."
+                            f"{fresh_incident.ticket_id} was sorted automatically. "
+                            "A coordinator decides what happens next."
                         ),
                         incident_id=incident_id,
                         dedup_key=f"incident:{incident_id}:triage:{new_hash}",

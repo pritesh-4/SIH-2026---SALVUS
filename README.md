@@ -217,75 +217,18 @@ sequenceDiagram
 
 ## Citizen Experience (`/citizen`)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        CITIZEN SAFETY CONSOLE                          │
-├────────────────────────────────────────────────────────────────────────┤
-│ [ Home / Status ]  [ Interactive Map ]  [ Alerts ]  [ Readiness Hub ] │
-├────────────────────────────────────────────────────────────────────────┤
-│  ⚡ ACTIVE STATUS: SAFE (Advisory: Flash Flood Watch Sector 5)          │
-│  📍 GPS Precision: ±8m (High Accuracy) • Sector 12 Community Hub       │
-│                                                                        │
-│  [ 🚨 SEND DISTRESS SOS ]  [ 📝 REPORT LOCAL HAZARD ]                 │
-│                                                                        │
-│  Nearby Emergency Facilities (Within 5km):                             │
-│  • Salt Lake Stadium Shelter — 1.2km (142 beds available)             │
-│  • Apollo Multi-Speciality Hospital — 2.4km (Trauma Tier 1)           │
-│  • Bidhannagar Fire Station — 3.1km (Boat Unit Ready)                 │
-└────────────────────────────────────────────────────────────────────────┘
-```
+| Screen  | URL                | What it is for                                                                    |
+| :------ | :----------------- | :-------------------------------------------------------------------------------- |
+| Home    | `/citizen`         | Local risk in one sentence, **Send SOS**, nearest shelter, report a problem       |
+| SOS     | `/citizen/sos`     | What happens now, four steps, what to do while waiting, the unit and its distance |
+| Map     | `/citizen/map`     | Shelters, hospitals, pharmacies, police and fire stations, with search and a list |
+| Alerts  | `/citizen/alerts`  | Alerts near you first, the rest grouped by state, and the weather                 |
+| Profile | `/citizen/profile` | Your details, medical details, emergency contacts and the offline emergency pass  |
 
-### 1. Home / Safety Console (`/citizen`)
-
-- **2-Second Safety Comprehension:** Instant personal safety status indicator and local municipal advisory banners.
-- **Active Emergency Floating Banner:** Persistent status pill that immediately redirects active SOS victims back to their live emergency journey.
-- **Nearby Places Carousel:** Auto-sorted emergency facilities (Shelters, Hospitals, Fire Stations, Pharmacies) within 10 km.
-
-### 2. Defensive Geolocation & Landmark Fallback
-
-- **Tiered Accuracy Classification:** Real-time rating of browser coordinates (`HIGH <=15m`, `GOOD <=50m`, `APPROXIMATE <=200m`, `LOW >200m`).
-- **Regional Landmark Catalog:** If GPS is denied or blocked by concrete structures, citizens select from pre-calibrated regional centroids (e.g., _Sector 12 Community Hub_, _Karunamoyee Bus Terminus_, _Salt Lake Stadium Evacuation Gate_).
-
-### 3. In-App 3-Step Hazard Reporting (`IncidentReportModal.jsx`)
-
-- **Structured Categories:** Floods, Downed Power Lines, Structural Debris, Fire / Hazmat, Trapped Persons.
-- **Evidence Photo Upload:** Client-side file validation (JPEG/PNG/WebP, max 5MB), SHA-256 checksum generation, secure thumbnail rendering, and full evidence lightbox preview.
-- **Idempotency & Deduplication Lock:** Prevents accidental double-submissions during spotty cellular handshakes.
-
-### 4. Interactive Situational Map (`/citizen/map`)
-
-- **Dark-Mode Tactical Surface:** Filtered Leaflet OpenStreetMap tiles eliminating bright glare in low-light environments.
-- **Nearby Emergency Facilities:** Live pins for verified shelters, trauma hospitals, fire stations, and local pharmacies.
-- **Dynamic Shelter Routes:** Step-by-step walking or driving route polylines with turn-by-turn guidance and elevation safety indicators.
-
-### 5. Categorized Alerts & Weather Intelligence (`/citizen/alerts`)
-
-- **Normalized Disaster Feeds:** Live weather alerts and precipitation curves from Open-Meteo with local cached fallbacks.
-- **Actionable Tier Badges:** Clear filtering by `CRITICAL THREAT`, `WARNING`, and `ADVISORY WATCH`.
-
-### 6. Emergency Readiness Center (`/citizen/profile`)
-
-- **Persistent User Identity:** Server-authoritative profile with unique Emergency ID (`SLV-CIT-XXXX`) bound to cryptographic JWT claims.
-- **Designated Emergency Contacts:** Full CRUD with single-primary enforcement, priority ranking, and automatic promotion upon primary deletion.
-- **Medical Passport:** Blood group with Rh factor, pre-existing conditions (Asthma, Diabetes, Cardiac), severe allergies, mobility protocols, and medication notes.
-- **Deterministic Readiness Indicator:** Live `READY` vs `SETUP INCOMPLETE` scoring.
-- **Offline Emergency Pass:** Local device caching with staleness detection (`SAVED`, `NEEDS_UPDATE`, `NOT_SAVED`) for zero-connectivity triage desks.
-- **Web Audio Siren Tester:** Local 1.5s dual-tone synthesized pulse (880Hz / 440Hz) with browser autoplay safety.
-
-### 7. 8-State Progressive Emergency Journey (`/citizen/emergency`)
-
-Eliminates panic-induced cognitive overload by dynamically rendering strictly the single most critical focal point for each lifecycle state:
-
-```
-[1. SOS_ACTIVE]  ──► Holding screen confirming ticket creation & GPS lock
-[2. TRIAGING]    ──► AI analysis in progress & immediate self-preservation advice
-[3. VERIFIED]    ──► Dispatcher verified report; preparing optimal rescue craft
-[4. ASSIGNED]    ──► Rescue unit assigned (Team lead, call sign, radio channel)
-[5. EN_ROUTE]    ──► Live tactical radar polyline, distance (meters), dynamic ETA
-[6. NEARBY]      ──► Proximity beacon (<100m cue): Wave flashlight / blow whistle
-[7. ON_SCENE]    ──► Rescue craft arrived: Boarding safety checklist & protocols
-[8. RESOLVED]    ──► Evacuation successful: Handoff to verified shelter reception
-```
+- **Location only when asked.** GPS is read after a tap on **Use my location** or **Send SOS**. If it fails, the citizen chooses a landmark or a point on the map. The app never guesses a position. During an open SOS the page keeps reading GPS to warn if the citizen moved; it stops when the SOS closes. The position is not sent on.
+- **SOS.** A failed send says so and can be repeated without making a second SOS. Only the real unit and its straight-line distance are shown.
+- **Report a problem.** For hazards that threaten nobody right now. One dialog with an optional photo (JPEG, PNG or WebP, 5 MB at most). An open report never replaces the SOS button.
+- **Offline.** Profile and emergency pass open from the copy on the phone. The citizen can turn that copy off.
 
 ---
 
@@ -423,7 +366,7 @@ flowchart TB
         direction TB
         CitizenPortal["Citizen Safety Console (/citizen)"]
         CitizenProfile["Emergency Readiness Hub (/citizen/profile)"]
-        CitizenEmergency["Progressive Emergency Console (/citizen/emergency)"]
+        CitizenEmergency["SOS page (/citizen/sos)"]
         AuthorityCenter["Authority Command Center (/authority)"]
         RealtimeSocket["Realtime Socket Singleton (src/lib/realtime/socket.js)"]
         APIService["REST Client (src/services/api.js & profileService.js)"]

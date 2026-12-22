@@ -339,7 +339,9 @@ class OpenMeteoAdapter(BaseAlertAdapter):
         hourly_winds = hourly.get("wind_speed_10m", [])
 
         hourly_items: list[HourlyForecastItem] = []
-        now_hour_iso = now.strftime("%Y-%m-%dT%H:00")
+        # The hours are in the local time of the place (timezone=auto), so "now" has to be too
+        local_now = now + timedelta(seconds=raw_data.get("utc_offset_seconds") or 0)
+        now_hour_iso = (current.get("time") or local_now.isoformat())[:13] + ":00"
 
         # Find starting index in hourly array
         start_idx = 0

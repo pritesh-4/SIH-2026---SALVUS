@@ -12,6 +12,10 @@ import {
 
 const LocationContext = createContext(null)
 
+// Set once the person has tapped "Use my location" here. Without it, no page reads the GPS
+const CONSENT_KEY = 'salvus_location_consent'
+const hasConsent = () => localStorage.getItem(CONSENT_KEY) === 'yes'
+
 export const LocationProvider = ({ children }) => {
   const [location, setLocation] = useState(INITIAL_LOCATION_STATE)
   const [isAcquiring, setIsAcquiring] = useState(false)
@@ -67,6 +71,7 @@ export const LocationProvider = ({ children }) => {
             locationRef.current = result.model
             setLocation(result.model)
             setError(null)
+            localStorage.setItem(CONSENT_KEY, 'yes')
             // Trigger map recenter on successful initial location lock
             setRecenterSignal((s) => s + 1)
             return result.model
@@ -126,8 +131,7 @@ export const LocationProvider = ({ children }) => {
         return prev
       })
 
-      // If browser permission is already GRANTED, automatically acquire location
-      if (perm === 'GRANTED') {
+      if (perm === 'GRANTED' && hasConsent()) {
         requestLocation()
       }
     })
@@ -163,7 +167,7 @@ export const LocationProvider = ({ children }) => {
               }
             })
 
-            if (newPerm === 'GRANTED' && locationRef.current.latitude === null) {
+            if (newPerm === 'GRANTED' && hasConsent() && locationRef.current.latitude === null) {
               requestLocation()
             }
           }
@@ -195,6 +199,7 @@ export const LocationProvider = ({ children }) => {
       landmarkObj = LANDMARKS[0]
     }
 
+    localStorage.removeItem(CONSENT_KEY)
     const landmarkModel = createLandmarkLocation(landmarkObj, locationRef.current.permission)
     locationRef.current = landmarkModel
     setLocation(landmarkModel)

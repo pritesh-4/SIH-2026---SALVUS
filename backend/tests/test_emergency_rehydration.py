@@ -60,6 +60,28 @@ class TestActiveIncidentLookup:
         assert body["is_terminal"] is False
 
     @pytest.mark.asyncio
+    async def test_a_report_never_takes_the_place_of_an_sos(self, client):
+        """A blocked road reported during an SOS, or without one, is not the citizen's emergency."""
+        from app.auth.jwt_handler import UserRole, create_access_token
+
+        token = create_access_token(user_id="cit-road", role=UserRole.CITIZEN, name="Road Reporter")
+        headers = {"Authorization": f"Bearer {token}"}
+        report = {**VALID_SOS, "is_sos": False, "description": "A tree blocks the whole road."}
+
+        made = (await client.post("/api/incidents", json=report, headers=headers)).json()["data"]
+        scoped = {
+            "Authorization": f"Bearer {made['access_token']}"
+        }  # What the app uses from now on
+        for caller in (headers, scoped):
+            active = await client.get("/api/incidents/active", headers=caller)
+            assert active.json()["data"] is None
+
+        sos = (await client.post("/api/incidents", json=VALID_SOS, headers=headers)).json()["data"]
+        await client.post("/api/incidents", json={**report, "latitude": 22.6}, headers=headers)
+        active = (await client.get("/api/incidents/active", headers=headers)).json()["data"]
+        assert active["id"] == sos["id"]
+
+    @pytest.mark.asyncio
     async def test_active_incident_rehydration_with_explicit_hint(self, client, citizen_headers):
         """Active incident lookup succeeds with explicit query parameter hint."""
         create_res = await client.post("/api/incidents", json=VALID_SOS, headers=citizen_headers)

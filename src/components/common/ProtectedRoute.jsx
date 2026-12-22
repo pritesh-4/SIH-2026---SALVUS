@@ -12,6 +12,7 @@
 import { Navigate, useLocation, Outlet } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { AUTH_STATE } from '../../context/authContextDef'
+import { LoadingState } from '../ui'
 
 export const ProtectedRoute = ({ allowedRoles = [], children }) => {
   const { authState, isAuthenticated, role, user } = useAuth()
@@ -19,14 +20,7 @@ export const ProtectedRoute = ({ allowedRoles = [], children }) => {
 
   // 1. Session Restoration / Initializing state (zero flicker)
   if (authState === AUTH_STATE.INITIALIZING) {
-    return (
-      <div className="min-h-screen bg-salvus-bg flex flex-col items-center justify-center gap-3 selection:bg-salvus-info selection:text-white">
-        <div className="h-8 w-8 border-2 border-salvus-info border-t-transparent rounded-full animate-spin" />
-        <span className="text-salvus-text-secondary text-xs font-medium tracking-wide">
-          Verifying security authorization…
-        </span>
-      </div>
-    )
+    return <LoadingState label="Signing you in…" className="min-h-dvh" />
   }
 
   // 2. Unauthenticated: Redirect to login with return intent

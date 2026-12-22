@@ -144,19 +144,13 @@ export const NotificationProvider = ({ children }) => {
       // Authoritative unread increment
       setUnreadCount((prev) => prev + 1)
 
-      // Transient presentation layer for high-priority emergency events
-      if (newNotif.priority === 'CRITICAL' || newNotif.priority === 'URGENT') {
-        const bannerType = newNotif.priority === 'CRITICAL' ? 'error' : 'warning'
+      // The SOS page already shows every step of the citizen's own incident
+      const isOnPage = newNotif.incident_id && window.location.pathname === '/citizen/sos'
+      if (newNotif.priority !== 'INFO' && !isOnPage) {
         notify({
           message: `${newNotif.title}: ${newNotif.message}`,
-          type: bannerType,
-          duration: 6000,
-        })
-      } else if (newNotif.priority === 'IMPORTANT') {
-        notify({
-          message: `${newNotif.title}: ${newNotif.message}`,
-          type: 'info',
-          duration: 4000,
+          type: newNotif.priority === 'CRITICAL' ? 'error' : 'info',
+          duration: newNotif.priority === 'IMPORTANT' ? 4000 : 6000,
         })
       }
 
@@ -180,7 +174,7 @@ export const NotificationProvider = ({ children }) => {
               const target =
                 user?.role === 'AUTHORITY'
                   ? '/authority'
-                  : `/citizen/emergency?incidentId=${newNotif.incident_id}`
+                  : `/citizen/sos?incidentId=${newNotif.incident_id}`
               window.location.href = target
             }
           },

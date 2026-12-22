@@ -1,204 +1,51 @@
-import { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { fetchActiveIncident } from '../../services/api'
-import { joinRoom, leaveRoom, subscribeToEvent } from '../../lib/realtime/socket'
-import {
-  hasUnitAssigned,
-  incidentStateFromEvent,
-  shouldAcceptStatusUpdate,
-} from '../../lib/stateMachine'
-import {
-  loadEmergencyCache,
-  clearEmergencyCache,
-  saveEmergencyCache,
-} from '../../lib/emergencyCache'
-import { Badge } from '../ui/Badge'
+import { Link } from 'react-router-dom'
+import { CircleCheck, Siren, Truck } from 'lucide-react'
+import { cn } from '../../lib/utils'
+import { hasUnitAssigned } from '../../lib/stateMachine'
 
-export const ActiveEmergencyBanner = () => {
-  const navigate = useNavigate()
-  const [activeIncidentId, setActiveIncidentId] = useState(() => {
-    const cache = loadEmergencyCache()
-    return cache?.incidentId || localStorage.getItem('salvus_active_incident_id') || null
-  })
-  const [incidentData, setIncidentData] = useState(() => {
-    const cache = loadEmergencyCache()
-    return cache?.cachedIncident || null
-  })
-
-  // Synchronize with server truth & maintain cache
-  useEffect(() => {
-    let isMounted = true
-
-    const syncServerTruth = async () => {
-      try {
-        const res = await fetchActiveIncident({ incidentId: activeIncidentId || undefined })
-        if (!isMounted) return
-
-        if (res.success) {
-          if (res.data && !res.isTerminal && res.data.status !== 'CANCELLED') {
-            setActiveIncidentId(res.data.id)
-            const inc = {
-              ...res.data,
-              assigned_responder: res.responder || res.data.assigned_responder,
-            }
-            setIncidentData(inc)
-            saveEmergencyCache(inc, res.responder)
-          } else {
-            // Incident is resolved, cancelled, or no active incident exists
-            if (res.isTerminal || !res.data) {
-              clearEmergencyCache()
-              setActiveIncidentId(null)
-              setIncidentData(null)
-            }
-          }
-        }
-      } catch {
-        // Retain last known cache if offline
-      }
-    }
-
-    syncServerTruth()
-
-    return () => {
-      isMounted = false
-    }
-  }, [activeIncidentId])
-
-  const checkStorage = useCallback(() => {
-    const cache = loadEmergencyCache()
-    const id = cache?.incidentId || localStorage.getItem('salvus_active_incident_id') || null
-    setActiveIncidentId((prev) => {
-      if (prev !== id) {
-        if (!id) setIncidentData(null)
-        return id
-      }
-      return prev
-    })
-  }, [])
-
-  useEffect(() => {
-    window.addEventListener('storage', checkStorage)
-    const interval = setInterval(checkStorage, 3000)
-    return () => {
-      window.removeEventListener('storage', checkStorage)
-      clearInterval(interval)
-    }
-  }, [checkStorage])
-
-  useEffect(() => {
-    if (!activeIncidentId) return
-
-    let isMounted = true
-
-    const room = `incident:${activeIncidentId}`
-    joinRoom(room)
-
-    const handleIncidentEvent = (payload) => {
-      if (!isMounted || (payload.incident_id || payload.id) !== activeIncidentId) return
-      const { status, updatedAt } = incidentStateFromEvent(payload)
-      setIncidentData((prev) => {
-        if (!prev) return null
-        const isCurrent = shouldAcceptStatusUpdate(prev.status, status, {
-          currentUpdatedAt: prev.updated_at,
-          incomingUpdatedAt: updatedAt,
-        })
-        if (!isCurrent) return prev
-        return {
-          ...prev,
-          status,
-          updated_at: updatedAt || prev.updated_at,
-          assigned_responder: hasUnitAssigned(status)
-            ? payload.responder || prev.assigned_responder
-            : null,
-        }
-      })
-    }
-
-    const unsub1 = subscribeToEvent('incident.response_state_changed', handleIncidentEvent)
-    const unsub2 = subscribeToEvent('assignment.created', handleIncidentEvent)
-    const unsub3 = subscribeToEvent('assignment.status_changed', handleIncidentEvent)
-    const unsub4 = subscribeToEvent('assignment.reassigned', handleIncidentEvent)
-
-    return () => {
-      isMounted = false
-      leaveRoom(room)
-      unsub1()
-      unsub2()
-      unsub3()
-      unsub4()
-    }
-  }, [activeIncidentId])
-
-  if (!activeIncidentId || !incidentData) return null
-  if (incidentData.status === 'CANCELLED') return null
-
-  const isResolved = incidentData.status === 'RESOLVED'
-  const isAssigned = ['ASSIGNED', 'EN_ROUTE', 'NEARBY', 'ON_SCENE'].includes(incidentData.status)
-
-  const handleDismiss = (e) => {
-    e.stopPropagation()
-    localStorage.removeItem('salvus_active_incident_id')
-    setActiveIncidentId(null)
-    setIncidentData(null)
+const describe = (incident) => {
+  if (incident.status === 'RESOLVED') {
+    return { tone: 'safe', Icon: CircleCheck, text: 'Your SOS is closed. You are marked safe.' }
   }
-
-  const handleNavigate = () => {
-    navigate(`/citizen/sos?incidentId=${activeIncidentId}`)
+  if (hasUnitAssigned(incident.status)) {
+    const unit = incident.assigned_responder?.unit_name || 'A rescue team'
+    const isThere = incident.status === 'ON_SCENE'
+    return {
+      tone: 'info',
+      Icon: Truck,
+      text: isThere ? `${unit} has arrived.` : `${unit} is coming to you.`,
+    }
   }
+  return { tone: 'critical', Icon: Siren, text: 'Your SOS is active. Help is being arranged.' }
+}
 
-  const getBannerStyle = () => {
-    if (isResolved) return 'bg-salvus-safe-bg border-salvus-safe-border text-salvus-safe-text'
-    if (isAssigned) return 'bg-salvus-info-bg border-salvus-info-border text-salvus-info-text'
-    return 'bg-salvus-critical-bg border-salvus-critical-border text-salvus-critical-text'
-  }
+const TONES = {
+  safe: 'border-salvus-safe-border bg-salvus-safe-bg text-salvus-safe-text',
+  info: 'border-salvus-info-border bg-salvus-info-bg text-salvus-info-text',
+  critical: 'border-salvus-critical-border bg-salvus-critical-bg text-salvus-critical-text',
+}
 
+const ACTION = 'flex min-h-11 shrink-0 items-center px-2 font-semibold underline underline-offset-2'
+
+/** The citizen's open SOS, on top of every page. */
+export const ActiveEmergencyBanner = ({ incident, onDismiss }) => {
+  if (!incident) return null
+  const { tone, Icon, text } = describe(incident)
   return (
-    <div
-      role="banner"
-      onClick={handleNavigate}
-      className={`w-full py-2.5 px-4 sm:px-8 border-b text-xs transition-colors cursor-pointer shadow-xs flex items-center justify-between gap-3 ${getBannerStyle()}`}
-    >
-      <div className="flex items-center gap-2.5 min-w-0">
-        <span className="text-base shrink-0" aria-hidden="true">
-          {isResolved ? '✅' : isAssigned ? '🚤' : '🚨'}
-        </span>
-
-        <div className="truncate text-xs sm:text-sm">
-          <strong className="mr-2 font-bold">
-            {isResolved
-              ? 'Rescue Complete:'
-              : isAssigned
-                ? 'Help is on the way:'
-                : 'Emergency Request Active:'}
-          </strong>
-          <span className="opacity-90">
-            {isResolved
-              ? 'Incident safely resolved by response team.'
-              : isAssigned
-                ? `${incidentData.assigned_responder?.unit_name || 'Rescue Team'} is on the way`
-                : 'Your location is shared with emergency coordinators.'}
-          </span>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-2.5 shrink-0">
-        <Badge variant={isResolved ? 'safe' : isAssigned ? 'info' : 'critical'} isMono={true}>
-          #{incidentData.ticket_id || 'SOS-ACTIVE'}
-        </Badge>
-
-        <span className="font-semibold text-xs underline">View Live Status →</span>
-
-        {isResolved && (
-          <button
-            type="button"
-            onClick={handleDismiss}
-            className="hover:opacity-75 text-xs p-1 select-none cursor-pointer"
-            title="Dismiss notification"
-          >
-            ✕
-          </button>
-        )}
-      </div>
+    <div className={cn('flex shrink-0 items-center gap-3 border-b px-4 text-sm', TONES[tone])}>
+      <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+      <p role="status" className="min-w-0 flex-1 font-medium">
+        {text}
+      </p>
+      {incident.status === 'RESOLVED' ? (
+        <button type="button" onClick={onDismiss} className={cn(ACTION, 'cursor-pointer')}>
+          Dismiss
+        </button>
+      ) : (
+        <Link to={`/citizen/sos?incidentId=${incident.id}`} className={ACTION}>
+          Follow it
+        </Link>
+      )}
     </div>
   )
 }

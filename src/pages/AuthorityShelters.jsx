@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { AuthorityPage } from '../components/authority/AuthorityPage'
+import { PortalPage } from '../components/common/PortalPage'
 import { ShelterTable } from '../components/authority/ShelterTable'
 import { FormDialog } from '../components/common/FormDialog'
 import { Button, EmptyState, LoadingState } from '../components/ui'
@@ -42,7 +42,7 @@ export const AuthorityShelters = () => {
   }
 
   return (
-    <AuthorityPage
+    <PortalPage
       title="Shelters"
       description={`${shelters.totalBedsAvailable} beds free in total.`}
       action={
@@ -84,7 +84,7 @@ export const AuthorityShelters = () => {
           onClose={close}
         />
       )}
-    </AuthorityPage>
+    </PortalPage>
   )
 }
 

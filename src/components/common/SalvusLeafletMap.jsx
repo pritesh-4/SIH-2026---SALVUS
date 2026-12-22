@@ -216,12 +216,13 @@ export const SalvusLeafletMap = ({
 
   useEffect(() => {
     const map = mapInstanceRef.current
-    if (!map || userInteractedRef.current) return
+    if (!map || (userInteractedRef.current && !selectedPlaceId)) return
 
     if (centerLat != null && centerLng != null && !activeRoute?.coordinates?.length) {
+      map.invalidateSize({ animate: false }) // The map may have been hidden behind a list
       map.panTo([centerLat, centerLng], { animate: true, duration: 0.5 })
     }
-  }, [centerLat, centerLng, activeRoute])
+  }, [centerLat, centerLng, activeRoute, selectedPlaceId])
 
   // Frame all points once, so the first look shows the whole situation, and again when asked
   useEffect(() => {
