@@ -1,4 +1,5 @@
 import { useEffect, useRef, useId, useCallback } from 'react'
+import { X } from 'lucide-react'
 
 /**
  * Reusable Calm Modal Component
@@ -105,7 +106,7 @@ export const Modal = ({
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descId}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition-opacity duration-150 animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 transition-opacity duration-150 animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose?.()
@@ -124,15 +125,12 @@ export const Modal = ({
           <div className="flex items-start justify-between gap-4 pb-4 border-b border-salvus-border">
             <div className="flex-1 min-w-0">
               {title && (
-                <h3
-                  id={titleId}
-                  className="text-xl font-bold tracking-tight text-salvus-text-primary"
-                >
+                <h2 id={titleId} className="text-h2 font-semibold text-salvus-text-primary">
                   {title}
-                </h3>
+                </h2>
               )}
               {description && (
-                <p id={descId} className="text-xs sm:text-sm text-salvus-text-secondary mt-1">
+                <p id={descId} className="text-sm text-salvus-text-secondary mt-1">
                   {description}
                 </p>
               )}
@@ -142,9 +140,9 @@ export const Modal = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close dialog"
-                className="p-1.5 rounded-lg text-salvus-text-muted hover:text-salvus-text-primary hover:bg-salvus-surface-hover transition-colors cursor-pointer select-none"
+                className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-lg text-salvus-text-secondary hover:bg-salvus-surface-hover hover:text-salvus-text-primary"
               >
-                ✕
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             )}
           </div>

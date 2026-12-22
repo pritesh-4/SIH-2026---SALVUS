@@ -1,17 +1,48 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
+import { LocateFixed, X } from 'lucide-react'
+import {
+  incidentIcon,
+  incidentTone,
+  pinHtml,
+  placeKind,
+  popupHtml,
+  unitIcon,
+} from '../../lib/mapMarkers'
 
 /**
- * Salvus Geospatial Tactical Map
+ * The one map of the app, used by the citizen and the authority portal.
  *
- * High-performance OpenStreetMap tactical surface with calm styling,
- * standardized semantic markers, smooth camera transitions,
- * dynamic OSRM / vector corridor polyline rendering, marker recession,
- * and automatic viewport resize handling.
+ * Marker and popup HTML comes from src/lib/mapMarkers.js, which escapes it.
  */
 
 const DEFAULT_CENTER = [20.5937, 78.9629]
 const DEFAULT_ZOOM = 5
+
+const isPoint = (lat, lng) => typeof lat === 'number' && typeof lng === 'number'
+
+const pinIcon = (size, options) =>
+  L.divIcon({
+    className: '',
+    html: pinHtml(options),
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  })
+
+/** A popup with safe text and, when there is something to open, one button. */
+const popup = (title, lines, action = null) => {
+  const node = document.createElement('div')
+  node.className = 'map-popup'
+  node.innerHTML = popupHtml(title, lines)
+  if (action) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = action.label
+    button.onclick = action.onClick
+    node.appendChild(button)
+  }
+  return node
+}
 
 export const SalvusLeafletMap = ({
   center = DEFAULT_CENTER,
@@ -45,6 +76,9 @@ export const SalvusLeafletMap = ({
   interactive = true,
   className = 'h-full w-full',
   autoFocusSelected = true,
+  fitPoints = null, // [[lat, lng], ...] framed once, when the first points arrive
+  fitSignal = 0, // raise it to frame fitPoints again
+  label = 'Map',
 }) => {
   const mapContainerRef = useRef(null)
   const mapInstanceRef = useRef(null)
@@ -53,6 +87,9 @@ export const SalvusLeafletMap = ({
   const userMarkerRef = useRef(null)
   const userInteractedRef = useRef(false)
   const prevRecenterSignalRef = useRef(recenterSignal)
+  const lastFitRef = useRef(null)
+  const fittedRouteRef = useRef(null)
+  const focusedIncidentRef = useRef(null)
 
   // ---------------------------------------------------------------------------
   // 1. Initialize Map Instance & Viewport Observer
@@ -96,18 +133,15 @@ export const SalvusLeafletMap = ({
       }
     })
 
-    // Dark-themed tiles
+    // The theme's tile filter hangs on this class (src/index.css)
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       className: 'dark-tiles',
     }).addTo(map)
 
-    // Attribution control
     L.control
-      .attribution({
-        position: 'bottomright',
-        prefix: '<span class="text-[9px] text-slate-500 font-mono">© OpenStreetMap · OSRM</span>',
-      })
+      .attribution({ position: 'bottomright', prefix: false })
+      .addAttribution('© OpenStreetMap contributors')
       .addTo(map)
 
     const routesGroup = L.layerGroup().addTo(map)
@@ -129,6 +163,9 @@ export const SalvusLeafletMap = ({
       resizeObserver.disconnect()
       map.remove()
       mapInstanceRef.current = null
+      lastFitRef.current = null
+      fittedRouteRef.current = null
+      focusedIncidentRef.current = null
       markersGroupRef.current = null
       routesGroupRef.current = null
       if (container && container._leaflet_id) {
@@ -184,6 +221,16 @@ export const SalvusLeafletMap = ({
     }
   }, [centerLat, centerLng, activeRoute])
 
+  // Frame all points once, so the first look shows the whole situation, and again when asked
+  useEffect(() => {
+    const map = mapInstanceRef.current
+    if (!map || lastFitRef.current === fitSignal || !fitPoints?.length) return
+    const isFirstLook = lastFitRef.current === null
+    lastFitRef.current = fitSignal
+    if (isFirstLook && (selectedIncidentId || userInteractedRef.current)) return
+    map.fitBounds(L.latLngBounds(fitPoints), { padding: [48, 48], maxZoom: 14, animate: false })
+  }, [fitPoints, fitSignal, selectedIncidentId])
+
   // ---------------------------------------------------------------------------
   // 3. Render Tactical Route Polylines (Active & Preview)
   // ---------------------------------------------------------------------------
@@ -196,79 +243,35 @@ export const SalvusLeafletMap = ({
 
     if (!showLayers.routes) return
 
-    // A. Candidate Preview Route (Dashed amber or slate)
-    const prevCoords = previewRoute?.coordinates || previewRoute?.geometry
-    if (previewRoute && Array.isArray(prevCoords) && prevCoords.length >= 2) {
-      const previewPolyline = L.polyline(prevCoords, {
-        color: previewRoute.color || '#f59e0b',
-        weight: 3,
-        opacity: 0.8,
-        dashArray: '5, 5',
-        lineCap: 'round',
-        lineJoin: 'round',
-      })
-      routeGroup.addLayer(previewPolyline)
+    const line = (coords, options) =>
+      routeGroup.addLayer(L.polyline(coords, { lineCap: 'round', lineJoin: 'round', ...options }))
+
+    const previewCoords = previewRoute?.coordinates || previewRoute?.geometry
+    if (Array.isArray(previewCoords) && previewCoords.length >= 2) {
+      line(previewCoords, { className: 'map-route', weight: 3, opacity: 0.6, dashArray: '5, 7' })
     }
 
-    // B. Primary Active Dispatch Route (Glowing tactical corridor)
-    const activeCoords = activeRoute?.coordinates || activeRoute?.geometry
-    if (activeRoute && Array.isArray(activeCoords) && activeCoords.length >= 2) {
-      const coords = activeCoords
-      const isFallback =
-        activeRoute.isFallback ||
-        activeRoute.is_fallback ||
-        activeRoute.status === 'FALLBACK_CORRIDOR'
+    const coords = activeRoute?.coordinates || activeRoute?.geometry
+    if (!Array.isArray(coords) || coords.length < 2) {
+      fittedRouteRef.current = null
+      return
+    }
 
-      // Outer glow corridor (calm restrained styling)
-      const outerCorridor = L.polyline(coords, {
-        color: isFallback ? '#0369a1' : '#0284c7',
-        weight: 7,
-        opacity: 0.22,
-        lineCap: 'round',
-        lineJoin: 'round',
-      })
-      routeGroup.addLayer(outerCorridor)
+    // A dashed line means a straight-line estimate, not a road route
+    const isEstimate = activeRoute.isFallback || activeRoute.is_fallback
+    line(coords, { className: 'map-route-casing', weight: 8, opacity: 0.9 })
+    line(coords, {
+      className: 'map-route',
+      weight: 4,
+      opacity: 1,
+      dashArray: isEstimate ? '7, 8' : undefined,
+    })
 
-      // Core route vector
-      const coreRoute = L.polyline(coords, {
-        color: isFallback ? '#38bdf8' : '#0ea5e9',
-        weight: 3.5,
-        opacity: 0.95,
-        dashArray: isFallback ? '6, 6' : undefined,
-        lineCap: 'round',
-        lineJoin: 'round',
-      })
-      routeGroup.addLayer(coreRoute)
-
-      // Midpoint ETA / Distance tactical pill badge
-      const midIdx = Math.floor(coords.length / 2)
-      const midPoint = coords[midIdx]
-      const distKm = activeRoute.distanceKm || activeRoute.distance_km
-      const etaStr = activeRoute.etaFormatted || activeRoute.eta_formatted
-
-      if (midPoint && (etaStr || distKm != null)) {
-        const etaBadgeIcon = L.divIcon({
-          className: 'custom-route-badge',
-          html: `
-            <div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#080E17]/95 border border-sky-500/60 shadow-lg text-[10px] font-mono font-bold text-sky-300 whitespace-nowrap backdrop-blur-sm">
-              <span class="h-1.5 w-1.5 rounded-full bg-sky-400 animate-ping"></span>
-              <span>${etaStr || 'ETA 4m'}</span>
-              ${distKm != null ? `<span class="text-slate-400 font-normal">(${distKm} km)</span>` : ''}
-            </div>
-          `,
-          iconSize: [130, 22],
-          iconAnchor: [65, 11],
-        })
-
-        const etaMarker = L.marker(midPoint, { icon: etaBadgeIcon, zIndexOffset: 200 })
-        routeGroup.addLayer(etaMarker)
-      }
-
-      // Auto-fit bounds including all path waypoints with comfortable padding
-      if (coords.length > 1) {
-        const bounds = L.latLngBounds(coords)
-        map.fitBounds(bounds, { padding: [55, 55], maxZoom: 15, animate: true })
-      }
+    // Frame a new route once. Later updates of the same one must not fight the user's panning
+    const routeKey = activeRoute.responderId || activeRoute.label || 'route'
+    if (fittedRouteRef.current !== routeKey) {
+      fittedRouteRef.current = routeKey
+      map.fitBounds(L.latLngBounds(coords), { padding: [55, 55], maxZoom: 15, animate: true })
     }
   }, [activeRoute, previewRoute, showLayers.routes])
 
@@ -292,64 +295,25 @@ export const SalvusLeafletMap = ({
       const userGroup = L.layerGroup()
       const isLandmark = userLocation.source === 'LANDMARK' || userLocation.isFallback
       const rawAccuracy = userLocation.accuracy ?? userLocation.accuracyM ?? null
-      const accuracyLabel = userLocation.accuracyLabel || userLocation.accuracy || 'GPS Active'
-      const badgeClass =
-        userLocation.accuracyBadgeClass ||
-        (isLandmark
-          ? 'bg-amber-950/60 text-amber-300 border-amber-500/40'
-          : 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40')
+      const accuracyLabel = userLocation.accuracyLabel || (isLandmark ? 'Approximate' : null)
 
       const userIcon = L.divIcon({
-        className: 'custom-user-pin',
-        html: isLandmark
-          ? `
-          <div class="relative flex items-center justify-center w-7 h-7">
-            <span class="absolute w-6 h-6 rounded-full bg-amber-500/20"></span>
-            <span class="relative w-3.5 h-3.5 rounded-full bg-amber-500 border-2 border-white shadow-md"></span>
-          </div>
-        `
-          : `
-          <div class="relative flex items-center justify-center w-8 h-8">
-            <span class="absolute w-7 h-7 rounded-full bg-blue-500/25 animate-ping"></span>
-            <span class="relative w-4 h-4 rounded-full bg-blue-500 border-2 border-white shadow-[0_0_12px_#3b82f6]"></span>
-          </div>
-        `,
-        iconSize: isLandmark ? [28, 28] : [32, 32],
-        iconAnchor: isLandmark ? [14, 14] : [16, 16],
+        className: '',
+        html: `<div class="map-you${isLandmark ? ' map-you-approximate' : ''}"></div>`,
+        iconSize: [22, 22],
+        iconAnchor: [11, 11],
       })
-
-      const popupHtml = isLandmark
-        ? `
-        <div class="p-3 text-slate-200 text-xs font-sans min-w-[210px]">
-          <div class="font-bold text-amber-400 flex items-center gap-1.5 mb-1 font-mono text-[11px]">
-            <span class="h-2 w-2 rounded-full bg-amber-400"></span>
-            <span>APPROXIMATE LOCATION</span>
-          </div>
-          <p class="text-slate-200 font-semibold">${userLocation.landmarkName || userLocation.address || 'Landmark Location'}</p>
-          <p class="text-[10px] text-slate-400 font-mono mt-0.5">${userLocation.coordinates || `${userLocation.latitude.toFixed(4)}°, ${userLocation.longitude.toFixed(4)}°`}</p>
-          <div class="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold ${badgeClass}">
-            <span>${accuracyLabel}</span>
-          </div>
-        </div>
-      `
-        : `
-        <div class="p-3 text-slate-200 text-xs font-sans min-w-[210px]">
-          <div class="font-bold text-blue-400 flex items-center gap-1.5 mb-1 font-mono text-[11px]">
-            <span class="h-2 w-2 rounded-full bg-blue-400"></span>
-            <span>DEVICE GPS LOCATION</span>
-          </div>
-          <p class="text-slate-200 font-semibold">${userLocation.address || 'Current Device Coordinates'}</p>
-          <p class="text-[10px] text-slate-400 font-mono mt-0.5">${userLocation.coordinates || `${userLocation.latitude.toFixed(4)}°, ${userLocation.longitude.toFixed(4)}°`}</p>
-          <div class="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold ${badgeClass}">
-            <span>${accuracyLabel}</span>
-          </div>
-        </div>
-      `
 
       const marker = L.marker([userLocation.latitude, userLocation.longitude], {
         icon: userIcon,
         zIndexOffset: 1000,
-      }).bindPopup(popupHtml)
+        title: isLandmark ? 'Approximate location' : 'Your location',
+      }).bindPopup(
+        popup(isLandmark ? 'Approximate location' : 'Your location', [
+          userLocation.landmarkName || userLocation.address,
+          accuracyLabel,
+        ])
+      )
 
       userGroup.addLayer(marker)
 
@@ -357,11 +321,9 @@ export const SalvusLeafletMap = ({
       if (!isLandmark && rawAccuracy && rawAccuracy < 800) {
         const accuracyCircle = L.circle([userLocation.latitude, userLocation.longitude], {
           radius: rawAccuracy,
-          color: '#3b82f6',
-          fillColor: '#3b82f6',
-          fillOpacity: 0.08,
+          className: 'map-accuracy',
+          fillOpacity: 0.1,
           weight: 1,
-          dashArray: '3, 3',
         })
         userGroup.addLayer(accuracyCircle)
       }
@@ -381,405 +343,161 @@ export const SalvusLeafletMap = ({
 
     group.clearLayers()
 
+    // With a route on screen everything that is not part of it steps back
     const isRouteActive = Boolean(activeRoute?.coordinates?.length)
-    const targetResponderId = activeRoute?.responderId
 
-    // 0. Hazards Layer (Perimeter Circles & Risk Zones)
-    if (showLayers.hazards !== false && hazards.length > 0) {
-      hazards.forEach((hz) => {
-        if (typeof hz.latitude !== 'number' || typeof hz.longitude !== 'number') return
-
-        const isCritical = hz.severity === 'CRITICAL'
-        const isWarning = hz.severity === 'WARNING'
-        const strokeColor = isCritical ? '#F43F5E' : isWarning ? '#F59E0B' : '#38BDF8'
-        const fillColor = isCritical ? '#BE123C' : isWarning ? '#B45309' : '#0284C7'
-
-        const circle = L.circle([hz.latitude, hz.longitude], {
-          radius: (hz.affected_radius_km || 2.0) * 1000,
-          color: strokeColor,
-          weight: 1.5,
-          opacity: isRouteActive ? 0.4 : 0.7,
-          fillColor: fillColor,
-          fillOpacity: isRouteActive ? 0.06 : 0.12,
-          dashArray: isCritical ? null : '4, 6',
-        }).bindPopup(`
-          <div class="p-3 text-slate-200 text-xs font-sans min-w-[220px]">
-            <div class="flex items-center justify-between gap-2 mb-1">
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono ${
-                isCritical
-                  ? 'bg-rose-950 text-rose-300 border border-rose-500/40'
-                  : 'bg-amber-950 text-amber-300 border border-amber-500/40'
-              }">${hz.severity} HAZARD</span>
-              <span class="text-[10px] text-slate-400 font-mono">${hz.affected_radius_km} km zone</span>
-            </div>
-            <div class="font-bold text-slate-100 text-xs mb-1">${hz.title}</div>
-            <p class="text-slate-400 text-[11px] mb-2">${hz.description}</p>
-            <div class="text-[10px] text-slate-400 border-t border-slate-800 pt-1 flex items-center justify-between font-mono">
-              <span>Source:</span>
-              <span class="text-slate-300 truncate max-w-[120px]">${hz.source}</span>
-            </div>
-          </div>
-        `)
-        group.addLayer(circle)
+    if (showLayers.hazards !== false) {
+      hazards.forEach((hazard) => {
+        if (!isPoint(hazard.latitude, hazard.longitude)) return
+        const isCritical = hazard.severity === 'CRITICAL'
+        group.addLayer(
+          L.circle([hazard.latitude, hazard.longitude], {
+            radius: (hazard.affected_radius_km || 2) * 1000,
+            className: isCritical ? 'map-hazard map-hazard-critical' : 'map-hazard',
+            weight: 1.5,
+            opacity: isRouteActive ? 0.4 : 0.8,
+            fillOpacity: isRouteActive ? 0.04 : 0.1,
+            dashArray: isCritical ? undefined : '4, 6',
+          }).bindPopup(
+            popup(hazard.title, [
+              hazard.description,
+              hazard.affected_radius_km && `Reaches about ${hazard.affected_radius_km} km`,
+              hazard.source && `Source: ${hazard.source}`,
+            ])
+          )
+        )
       })
     }
 
-    // 0.5 Spatial Incident Clusters
-    if (showLayers.clusters !== false && clusters.length > 0) {
-      clusters.forEach((cl) => {
-        if (typeof cl.centroid_lat !== 'number' || typeof cl.centroid_lon !== 'number') return
-
-        const isCritCluster = cl.critical_count > 0
-        const clusterIcon = L.divIcon({
-          className: 'custom-cluster-pin',
-          html: `
-            <div class="flex items-center gap-1 px-2 py-1 rounded-full ${
-              isRouteActive ? 'opacity-40' : ''
-            } ${
-              isCritCluster
-                ? 'bg-rose-950/90 border border-rose-500 text-rose-300 shadow-[0_0_10px_#F43F5E]'
-                : 'bg-slate-900/90 border border-sky-500/80 text-sky-300'
-            } text-[10px] font-mono font-bold whitespace-nowrap shadow-lg transition-opacity">
-              <span>📍</span>
-              <span>${cl.incident_count} reports</span>
-            </div>
-          `,
-          iconSize: [80, 24],
-          iconAnchor: [40, 12],
-        })
-
-        const clusterMarker = L.marker([cl.centroid_lat, cl.centroid_lon], {
-          icon: clusterIcon,
-          zIndexOffset: 150,
-        }).bindPopup(`
-          <div class="p-3 text-slate-200 text-xs font-sans min-w-[210px]">
-            <div class="font-bold text-slate-100 text-xs mb-1">${cl.cluster_name}</div>
-            <div class="text-[11px] text-slate-400 mb-2">
-              <span>Total reports: <strong class="text-slate-200">${cl.incident_count}</strong></span>
-              ${cl.critical_count > 0 ? `<br/><span class="text-rose-400 font-bold">⚠️ ${cl.critical_count} Critical Distress</span>` : ''}
-              <br/><span class="text-emerald-400">✓ ${cl.verified_count} Verified</span>
-            </div>
-            <div class="text-[10px] text-slate-500 font-mono">Radius: ${cl.radius_km} km</div>
-          </div>
-        `)
-        group.addLayer(clusterMarker)
+    if (showLayers.clusters !== false) {
+      clusters.forEach((cluster) => {
+        if (!isPoint(cluster.centroid_lat, cluster.centroid_lon)) return
+        const title = `${cluster.incident_count} reports close together`
+        group.addLayer(
+          L.marker([cluster.centroid_lat, cluster.centroid_lon], {
+            icon: L.divIcon({
+              className: '',
+              html: `<span class="map-chip">${Number(cluster.incident_count)} reports</span>`,
+              iconSize: [84, 26],
+              iconAnchor: [42, 42],
+            }),
+            zIndexOffset: 150,
+            title,
+          }).bindPopup(
+            popup(title, [
+              cluster.cluster_name,
+              cluster.critical_count > 0 && `${cluster.critical_count} critical`,
+              `Within ${cluster.radius_km} km`,
+            ])
+          )
+        )
       })
     }
 
-    // A. Shelters Layer (Subtly recedes when route is actively inspected)
-    if (showLayers.shelters && shelters.length > 0) {
+    if (showLayers.shelters !== false) {
       shelters.forEach((shelter) => {
-        if (!shelter.lat || !shelter.lng) return
-
+        if (!isPoint(shelter.lat, shelter.lng)) return
         const isUnsafe =
           shelter.safety_status === 'HAZARD_PROXIMITY_WARNING' || shelter.is_safe === false
-
-        const shelterIcon = L.divIcon({
-          className: 'custom-shelter-pin',
-          html: `
-            <div class="flex items-center justify-center w-6 h-6 rounded-md ${
-              isRouteActive ? 'opacity-40 grayscale-40' : ''
-            } ${
-              isUnsafe
-                ? 'bg-[#2A1115] border border-rose-500 text-rose-300 shadow-md animate-pulse'
-                : 'bg-[#0F1D1A] border border-emerald-500/60 text-emerald-300 shadow-md'
-            } text-xs transition-opacity">
-              <span class="text-[10px]">${isUnsafe ? '⚠️' : '🏠'}</span>
-            </div>
-          `,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
-        })
-
-        const shelterMarker = L.marker([shelter.lat, shelter.lng], { icon: shelterIcon })
-          .bindPopup(`
-            <div class="p-3 text-slate-200 text-xs font-sans min-w-[200px]">
-              <div class="font-bold text-slate-100 flex items-center gap-1.5 mb-1">
-                <span>${isUnsafe ? '⚠️' : '🏠'}</span>
-                <span>${shelter.name || 'Evacuation Shelter'}</span>
-              </div>
-              <p class="text-slate-400 text-[11px]">${shelter.address || 'Designated relief facility'}</p>
-              ${
-                isUnsafe
-                  ? '<div class="mt-1.5 text-[10px] text-rose-400 bg-rose-950/60 p-1.5 rounded border border-rose-500/40 font-mono">⚠️ HAZARD PROXIMITY WARNING</div>'
-                  : ''
-              }
-              <div class="mt-2 flex items-center justify-between text-[11px] bg-slate-900/90 p-1.5 rounded border border-slate-800 font-mono">
-                <span class="text-slate-400">Available:</span>
-                <span class="font-semibold ${isUnsafe ? 'text-amber-400' : 'text-emerald-400'}">${shelter.capacity || 'Open'}</span>
-              </div>
-            </div>
-          `)
-
-        group.addLayer(shelterMarker)
+        group.addLayer(
+          L.marker([shelter.lat, shelter.lng], {
+            icon: pinIcon(28, {
+              icon: 'shelter',
+              tone: isUnsafe ? 'critical' : 'safe',
+              square: true,
+              dim: isRouteActive,
+            }),
+            title: `Shelter: ${shelter.name || 'unnamed'}`,
+          }).bindPopup(
+            popup(shelter.name || 'Shelter', [
+              shelter.address,
+              shelter.capacity,
+              isUnsafe && 'Close to a hazard. Check before sending people here.',
+            ])
+          )
+        )
       })
     }
 
-    // B. Responders Layer (Target responder highlighted; others softly recede if route is active)
-    if (showLayers.responders && responders.length > 0) {
+    if (showLayers.responders !== false) {
       responders.forEach((unit) => {
-        if (!unit.lat || !unit.lng) return
-
-        const isAssigned =
-          unit.status === 'ASSIGNED' || unit.status === 'EN_ROUTE' || unit.status === 'NEARBY'
-        const isSelectedUnit = targetResponderId && unit.id === targetResponderId
-        const shouldRecede = isRouteActive && !isSelectedUnit
-
-        const unitIcon = L.divIcon({
-          className: 'custom-responder-pin',
-          html: `
-            <div class="relative flex items-center justify-center w-7 h-7 rounded-full transition-all ${
-              shouldRecede ? 'opacity-40 grayscale-40 hover:opacity-100 hover:grayscale-0' : ''
-            } ${
-              isSelectedUnit
-                ? 'bg-sky-500 border-2 border-white shadow-[0_0_14px_#38BDF8] ring-2 ring-sky-400 text-white scale-110'
-                : isAssigned
-                  ? 'bg-blue-600 border-2 border-sky-300 text-white shadow-md'
-                  : 'bg-[#0F1724] border border-blue-400/80 text-blue-300 shadow-md'
-            } text-xs">
-              <span class="text-[11px]">🚤</span>
-            </div>
-          `,
-          iconSize: [28, 28],
-          iconAnchor: [14, 14],
-        })
-
-        const unitMarker = L.marker([unit.lat, unit.lng], {
-          icon: unitIcon,
-          zIndexOffset: isSelectedUnit ? 700 : 300,
-        }).bindPopup(`
-          <div class="p-3 text-slate-200 text-xs font-sans min-w-[210px]">
-            <div class="font-bold text-slate-100 flex items-center gap-1.5 mb-1">
-              <span class="text-blue-400">🚤</span>
-              <span>${unit.name || 'NDRF Unit'}</span>
-            </div>
-            <p class="text-slate-400 text-[11px]">${unit.vessel || 'Rescue Vehicle'}</p>
-            <div class="mt-2 flex items-center justify-between text-[10px] text-slate-400 bg-slate-900/90 px-2 py-1 rounded border border-slate-800 font-mono">
-              <span>FIELD STATUS</span>
-              <span class="text-blue-300 font-semibold uppercase">${unit.status || 'ACTIVE'}</span>
-            </div>
-          </div>
-        `)
-
-        group.addLayer(unitMarker)
+        if (!isPoint(unit.lat, unit.lng)) return
+        const isOnRoute = Boolean(activeRoute?.responderId) && unit.id === activeRoute.responderId
+        group.addLayer(
+          L.marker([unit.lat, unit.lng], {
+            icon: pinIcon(isOnRoute ? 34 : 28, {
+              icon: unitIcon(unit.capability),
+              tone: unit.status === 'OFFLINE' ? 'neutral' : 'accent',
+              square: true,
+              selected: isOnRoute,
+              dim: isRouteActive && !isOnRoute,
+            }),
+            zIndexOffset: isOnRoute ? 700 : 300,
+            title: `Unit: ${unit.name || 'unnamed'}`,
+          }).bindPopup(popup(unit.name || 'Rescue unit', [unit.vessel]))
+        )
       })
     }
 
-    // C. Incidents Layer (Target incident prioritized; others recede when a route is active)
-    if (showLayers.incidents && incidents.length > 0) {
-      incidents.forEach((inc) => {
-        if (typeof inc.latitude !== 'number' || typeof inc.longitude !== 'number') return
-
-        const isSelected = inc.id === selectedIncidentId
-        const shouldRecede = isRouteActive && !isSelected
-        const isResolved = inc.status === 'RESOLVED'
-        const isCancelled = inc.status === 'CANCELLED'
-        const isCritical = inc.severity === 'CRITICAL' && !isResolved && !isCancelled
-
-        let bgStyle = 'bg-rose-500'
-        let borderStyle = 'border-rose-300'
-        let statusBadge = 'bg-rose-950/60 text-rose-300 border-rose-500/40'
-
-        if (isResolved) {
-          bgStyle = 'bg-emerald-500'
-          borderStyle = 'border-emerald-300'
-          statusBadge = 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40'
-        } else if (isCancelled) {
-          bgStyle = 'bg-slate-600'
-          borderStyle = 'border-slate-400'
-          statusBadge = 'bg-slate-900 text-slate-400 border-slate-700'
-        } else if (
-          inc.status === 'ASSIGNED' ||
-          inc.status === 'EN_ROUTE' ||
-          inc.status === 'NEARBY' ||
-          inc.status === 'ON_SCENE'
-        ) {
-          bgStyle = 'bg-sky-500'
-          borderStyle = 'border-sky-300'
-          statusBadge = 'bg-sky-950/60 text-sky-300 border-sky-500/40'
-        } else if (inc.status === 'VERIFIED') {
-          bgStyle = 'bg-blue-500'
-          borderStyle = 'border-blue-300'
-          statusBadge = 'bg-blue-950/60 text-blue-300 border-blue-500/40'
-        } else if (inc.status === 'TRIAGE_PENDING' || inc.severity === 'HIGH') {
-          bgStyle = 'bg-amber-500'
-          borderStyle = 'border-amber-300'
-          statusBadge = 'bg-amber-950/60 text-amber-300 border-amber-500/40'
-        }
-
-        const size = isSelected ? 32 : 24
-        const pinHtml = `
-          <div class="relative flex items-center justify-center cursor-pointer transition-all ${
-            shouldRecede ? 'opacity-40 grayscale-30 hover:opacity-100 hover:grayscale-0' : ''
-          } ${
-            isSelected
-              ? 'scale-110 z-50 ring-2 ring-sky-400 ring-offset-2 ring-offset-slate-900 rounded-full shadow-md'
-              : 'hover:scale-105'
-          }" style="width:${size}px; height:${size}px;">
-            ${isCritical ? `<span class="absolute inset-0 rounded-full ${bgStyle} opacity-20"></span>` : ''}
-            <div class="relative flex items-center justify-center w-full h-full rounded-full ${bgStyle} border-2 ${borderStyle} shadow-sm text-slate-950 font-bold font-mono">
-              <span style="font-size: ${size > 28 ? '11px' : '9px'}">${inc.is_sos ? 'SOS' : isResolved ? '✓' : '!'}</span>
-            </div>
-          </div>
-        `
-
-        const markerIcon = L.divIcon({
-          className: 'custom-incident-pin',
-          html: pinHtml,
-          iconSize: [size, size],
-          iconAnchor: [size / 2, size / 2],
+    if (showLayers.incidents !== false) {
+      incidents.forEach((incident) => {
+        if (!isPoint(incident.latitude, incident.longitude)) return
+        const isSelected = incident.id === selectedIncidentId
+        const name = `${incident.is_sos ? 'SOS' : 'Report'} ${incident.ticket_id || ''}`.trim()
+        const marker = L.marker([incident.latitude, incident.longitude], {
+          icon: pinIcon(isSelected ? 38 : 30, {
+            icon: incidentIcon(incident),
+            tone: incidentTone(incident),
+            selected: isSelected,
+            dim: isRouteActive && !isSelected,
+          }),
+          zIndexOffset: isSelected ? 600 : 400,
+          title: name,
         })
-
-        const marker = L.marker([inc.latitude, inc.longitude], {
-          icon: markerIcon,
-          zIndexOffset: isSelected ? 600 : 100,
-        })
-
-        const popupContent = document.createElement('div')
-        popupContent.className = 'p-3 text-slate-200 text-xs font-sans min-w-[210px]'
-        popupContent.innerHTML = `
-          <div class="flex items-center justify-between gap-2 mb-1.5 pb-1 border-b border-slate-800">
-            <span class="font-mono font-bold text-[11px] text-slate-200">#${inc.ticket_id || inc.id.slice(0, 8)}</span>
-            <span class="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold uppercase border ${statusBadge}">${inc.status}</span>
-          </div>
-          <div class="font-semibold text-slate-100 text-xs mb-1 capitalize">${inc.type?.replace('_', ' ') || 'Emergency Incident'}</div>
-          <p class="text-slate-400 text-[11px] line-clamp-2 mb-2">${inc.description || 'Hazard report filed.'}</p>
-          <div class="text-[10px] text-slate-400 font-mono flex items-center justify-between border-t border-slate-800/80 pt-1.5">
-            <span>👤 ${inc.reporter_name || 'Anonymous'}</span>
-            <span class="font-semibold text-slate-300">${inc.affected_count != null ? `${inc.affected_count} Affected` : 'Affected: Unlisted'}</span>
-          </div>
-        `
-
-        const actionBtn = document.createElement('button')
-        actionBtn.className =
-          'w-full mt-2 py-1 px-2 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-[10px] tracking-wide uppercase transition-colors text-center cursor-pointer'
-        actionBtn.textContent = isSelected ? 'Focused in Inspector' : 'Inspect Incident'
-        actionBtn.onclick = () => {
-          if (onSelectIncident) onSelectIncident(inc)
-          map.closePopup()
-        }
-        popupContent.appendChild(actionBtn)
-
-        marker.bindPopup(popupContent)
-
-        marker.on('click', () => {
-          if (onSelectIncident) onSelectIncident(inc)
-        })
-
+        // Where a report can be opened, one tap opens it. A popup would only be in the way
+        if (onSelectIncident) marker.on('click', () => onSelectIncident(incident))
+        else marker.bindPopup(popup(name, [incident.description]))
         group.addLayer(marker)
       })
     }
 
-    // D. Real-World Nearby Places Layer (Build 02: Geographic Context)
-    if (showLayers.places !== false && places.length > 0) {
+    if (showLayers.places !== false) {
       places.forEach((place) => {
-        if (typeof place.latitude !== 'number' || typeof place.longitude !== 'number') return
-
+        if (!isPoint(place.latitude, place.longitude)) return
         const isSelected = place.id === selectedPlaceId
         const isVerified = place.provenance === 'SALVUS_VERIFIED' || place.verified === true
-        const cat = place.category?.toLowerCase() || 'other'
-
-        let iconEmoji = '📍'
-        let bgClass = 'bg-[#121A28] border-slate-600/70 text-slate-300'
-        let typeLabel = 'Geographic Place'
-
-        if (cat === 'hospital' || cat === 'clinic') {
-          iconEmoji = cat === 'hospital' ? '🏥' : '🩺'
-          bgClass = 'bg-[#221214] border-rose-500/70 text-rose-300'
-          typeLabel = cat === 'hospital' ? 'Hospital' : 'Health Clinic'
-        } else if (cat === 'pharmacy') {
-          iconEmoji = '💊'
-          bgClass = 'bg-[#0B1E19] border-emerald-500/70 text-emerald-300'
-          typeLabel = 'Pharmacy / Chemist'
-        } else if (cat === 'police') {
-          iconEmoji = '🛡️'
-          bgClass = 'bg-[#0B1728] border-sky-500/70 text-sky-300'
-          typeLabel = 'Police Station'
-        } else if (cat === 'fire_station') {
-          iconEmoji = '🚒'
-          bgClass = 'bg-[#231508] border-amber-500/70 text-amber-300'
-          typeLabel = 'Fire & Rescue Station'
-        } else if (cat === 'emergency' || cat === 'ambulance') {
-          iconEmoji = '🚑'
-          bgClass = 'bg-[#261216] border-rose-500/80 text-rose-300 shadow-sm'
-          typeLabel = 'Emergency Response / Ambulance'
-        } else if (cat === 'shelter') {
-          iconEmoji = '🏠'
-          bgClass = isVerified
-            ? 'bg-[#0D241D] border-emerald-500 text-emerald-200 shadow-md ring-1 ring-emerald-400/40'
-            : 'bg-[#151D24] border-teal-600/80 text-teal-300'
-          typeLabel = isVerified ? 'Verified Salvus Refuge' : 'Safe Evacuation Shelter'
-        }
-
-        const provenanceBadge = isVerified
-          ? '✓ SALVUS VERIFIED'
-          : place.provenance === 'GEOAPIFY_PLACES'
-            ? 'GEOAPIFY PLACES'
-            : place.provenance === 'OFFICIAL_AUTHORITY'
-              ? 'OFFICIAL'
-              : 'MAP DATA'
-
-        const size = isSelected ? 32 : 24
-        const placeIcon = L.divIcon({
-          className: 'custom-place-pin',
-          html: `
-            <div class="relative flex items-center justify-center rounded-lg border shadow-sm transition-all cursor-pointer ${
-              isRouteActive ? 'opacity-40 grayscale-30 hover:opacity-100 hover:grayscale-0' : ''
-            } ${bgClass} ${
-              isSelected
-                ? 'scale-110 ring-2 ring-sky-400 ring-offset-2 ring-offset-slate-950 z-40 shadow-lg'
-                : 'hover:scale-105'
-            }" style="width:${size}px; height:${size}px;">
-              <span style="font-size: ${size > 26 ? '13px' : '10px'}">${iconEmoji}</span>
-            </div>
-          `,
-          iconSize: [size, size],
-          iconAnchor: [size / 2, size / 2],
-        })
-
+        const kind = placeKind(place.category)
         const marker = L.marker([place.latitude, place.longitude], {
-          icon: placeIcon,
+          icon: pinIcon(isSelected ? 36 : 28, {
+            icon: kind.icon,
+            tone: kind.icon === 'shelter' ? 'safe' : 'neutral',
+            square: true,
+            selected: isSelected,
+            dim: isRouteActive && !isSelected,
+          }),
           zIndexOffset: isSelected ? 500 : isVerified ? 250 : 200,
+          title: `${kind.label}: ${place.name || 'unnamed'}`,
         })
-
-        const popupContent = document.createElement('div')
-        popupContent.className = 'p-3 text-slate-200 text-xs font-sans min-w-[220px]'
-        popupContent.innerHTML = `
-          <div class="flex items-center justify-between gap-2 mb-1 pb-1 border-b border-slate-800">
-            <span class="font-bold text-slate-100 text-xs truncate max-w-[150px]">${place.name}</span>
-            <span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase border ${
-              isVerified
-                ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/50'
-                : 'bg-slate-900 text-slate-400 border-slate-700'
-            }">${provenanceBadge}</span>
-          </div>
-          <div class="text-[11px] text-slate-300 font-medium mb-1 flex items-center gap-1.5">
-            <span>${iconEmoji}</span>
-            <span>${typeLabel}</span>
-          </div>
-          <p class="text-slate-400 text-[11px] mb-2">${place.address || 'Address unlisted in geospatial registry'}</p>
-          <div class="text-[10px] text-slate-400 bg-slate-900/90 p-1.5 rounded border border-slate-800 font-mono flex items-center justify-between">
-            <span>Proximity:</span>
-            <span class="font-semibold text-sky-300">${place.distance_formatted}</span>
-          </div>
-        `
-
-        const actionBtn = document.createElement('button')
-        actionBtn.className =
-          'w-full mt-2 py-1 px-2 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-[10px] tracking-wide uppercase transition-colors text-center cursor-pointer'
-        actionBtn.textContent = isSelected ? 'Selected' : 'View Place Details'
-        actionBtn.onclick = () => {
-          if (onSelectPlace) onSelectPlace(place)
-          map.closePopup()
-        }
-        popupContent.appendChild(actionBtn)
-
-        marker.bindPopup(popupContent)
-
-        marker.on('click', () => {
-          if (onSelectPlace) onSelectPlace(place)
-        })
-
+        marker.bindPopup(
+          popup(
+            place.name || kind.label,
+            [
+              `${kind.label}, ${isVerified ? 'checked by Salvus' : 'from map data'}`,
+              place.address,
+              place.distance_formatted,
+            ],
+            onSelectPlace && !isSelected
+              ? {
+                  label: 'Show details',
+                  onClick: () => {
+                    onSelectPlace(place)
+                    map.closePopup()
+                  },
+                }
+              : null
+          )
+        )
+        marker.on('click', () => onSelectPlace?.(place))
         group.addLayer(marker)
       })
     }
@@ -802,7 +520,10 @@ export const SalvusLeafletMap = ({
   // 6. Auto Focus Selected Incident
   // ---------------------------------------------------------------------------
   useEffect(() => {
-    if (!autoFocusSelected || !selectedIncidentId || activeRoute?.coordinates?.length) return
+    if (!selectedIncidentId) focusedIncidentRef.current = null
+    // Once per selection: a live update must not pull the map back
+    if (!autoFocusSelected || !selectedIncidentId) return
+    if (focusedIncidentRef.current === selectedIncidentId) return
     const map = mapInstanceRef.current
     if (!map) return
 
@@ -812,56 +533,39 @@ export const SalvusLeafletMap = ({
       typeof selected.latitude === 'number' &&
       typeof selected.longitude === 'number'
     ) {
+      focusedIncidentRef.current = selectedIncidentId
       map.setView([selected.latitude, selected.longitude], Math.max(map.getZoom(), 14), {
         animate: true,
         duration: 0.4,
       })
     }
-  }, [selectedIncidentId, autoFocusSelected, incidents, activeRoute])
+  }, [selectedIncidentId, autoFocusSelected, incidents])
 
   return (
-    <div className={`relative overflow-hidden rounded-xl border border-salvus-border ${className}`}>
-      {/* Map Surface */}
-      <div ref={mapContainerRef} className="h-full w-full" />
+    <div className={`relative overflow-hidden ${className}`}>
+      <div ref={mapContainerRef} role="region" aria-label={label} className="h-full w-full" />
 
-      {/* Floating Tactical Route HUD Overlay (Progressive Disclosure) */}
-      {activeRoute && (
-        <div className="absolute top-3 left-3 z-[400] max-w-sm bg-[#080E17]/90 border border-sky-500/40 rounded-lg p-2.5 shadow-xl backdrop-blur-md font-mono text-[10px] text-slate-200 flex items-center justify-between gap-3 animate-fadeIn">
-          <div className="space-y-0.5 min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-pulse shrink-0"></span>
-              <span className="font-bold text-sky-300 truncate">
-                {activeRoute.label || 'Active Tactical Route'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-300 text-[9px]">
-              <span>
-                Distance: <strong>{activeRoute.distanceKm || activeRoute.distance_km} km</strong>
-              </span>
-              <span>·</span>
-              <span>
-                ETA: <strong>{activeRoute.etaFormatted || activeRoute.eta_formatted}</strong>
-              </span>
-              <span className="text-slate-500 text-[8px] bg-slate-800 px-1 py-0.2 rounded border border-slate-700">
-                {activeRoute.isFallback || activeRoute.is_fallback ? 'Vector' : 'OSRM'}
-              </span>
-            </div>
-          </div>
-
-          {onClearRoute && (
-            <button
-              type="button"
-              onClick={onClearRoute}
-              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 border border-slate-700 text-[9px] font-bold uppercase transition-colors shrink-0 cursor-pointer"
-              title="Clear active route polyline from map"
-            >
-              ✕ Clear
-            </button>
-          )}
+      {activeRoute && onClearRoute && (
+        <div className="absolute bottom-3 left-3 z-[400] flex max-w-[calc(100%-1.5rem)] items-center gap-3 rounded-xl border border-salvus-border bg-salvus-surface py-1 pl-4 pr-1 text-sm text-salvus-text-primary shadow-md">
+          <span className="min-w-0 truncate">
+            <strong className="font-semibold tabular-nums">
+              {activeRoute.etaFormatted || activeRoute.eta_formatted || 'Time not known'}
+            </strong>
+            {(activeRoute.distanceKm ?? activeRoute.distance_km) != null &&
+              `, ${activeRoute.distanceKm ?? activeRoute.distance_km} km`}
+            {(activeRoute.isFallback || activeRoute.is_fallback) && ' (straight-line estimate)'}
+          </span>
+          <button
+            type="button"
+            onClick={onClearRoute}
+            aria-label="Clear route"
+            className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-lg text-salvus-text-secondary hover:bg-salvus-surface-hover"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
         </div>
       )}
 
-      {/* Floating "Recenter on me" Tactical Button */}
       {showRecenterBtn && userLocation && typeof userLocation.latitude === 'number' && (
         <button
           type="button"
@@ -876,12 +580,10 @@ export const SalvusLeafletMap = ({
             }
             if (onRecenter) onRecenter()
           }}
-          className="absolute bottom-3 right-3 z-[400] bg-[#0B1118]/90 hover:bg-[#131D2A] text-slate-200 hover:text-white border border-slate-700/80 hover:border-sky-500/80 px-2.5 py-1.5 rounded-lg shadow-lg backdrop-blur-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer select-none group"
-          title="Recenter map on your location"
-          aria-label="Recenter on me"
+          className="absolute right-3 top-3 z-[400] flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-salvus-border bg-salvus-surface px-3 text-sm font-medium text-salvus-text-primary shadow-md hover:bg-salvus-surface-hover"
         >
-          <span className="text-sky-400 group-hover:scale-110 transition-transform">🎯</span>
-          <span className="text-[11px] font-mono">Recenter</span>
+          <LocateFixed className="h-4 w-4" aria-hidden="true" />
+          My location
         </button>
       )}
     </div>

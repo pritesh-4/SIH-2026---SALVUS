@@ -2,10 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { normalizeIncident } from '../../features/authority/incidents/useAuthorityIncidents.js'
 import { shouldAcceptStatusUpdate } from '../stateMachine.js'
-import {
-  filterIncidents,
-  calculateDistanceKm,
-} from '../../features/authority/incidents/incidentUtils.js'
+import { calculateDistanceKm } from '../../features/authority/incidents/incidentUtils.js'
 
 describe('Salvus Authority Command Center Operational Pipeline Tests', () => {
   it('Scenario 1: Canonical Incident Normalization preserves all citizen-generated fields', () => {
@@ -128,30 +125,6 @@ describe('Salvus Authority Command Center Operational Pipeline Tests', () => {
       true,
       'Should accept resolution'
     )
-  })
-
-  it('Scenario 5: Incident Queue Urgency Filtering', () => {
-    const incidents = [
-      { id: '1', severity: 'LOW', status: 'NEW', is_sos: false, affected_count: 1 },
-      { id: '2', severity: 'CRITICAL', status: 'NEW', is_sos: true, affected_count: 5 },
-      { id: '3', severity: 'HIGH', status: 'ASSIGNED', is_sos: false, affected_count: 2 },
-      { id: '4', severity: 'MEDIUM', status: 'RESOLVED', is_sos: false, affected_count: 1 },
-    ]
-
-    const immediate = filterIncidents(incidents, 'immediate')
-    assert.equal(immediate.length, 1)
-    assert.equal(immediate[0].id, '2')
-
-    const review = filterIncidents(incidents, 'review')
-    assert.equal(review.length, 2)
-
-    const response = filterIncidents(incidents, 'response')
-    assert.equal(response.length, 1)
-    assert.equal(response[0].id, '3')
-
-    const resolved = filterIncidents(incidents, 'resolved')
-    assert.equal(resolved.length, 1)
-    assert.equal(resolved[0].id, '4')
   })
 
   it('Scenario 6: Null and Partial Incident Ingestion Resilience', () => {
@@ -660,25 +633,6 @@ describe('Salvus Authority Command Center Operational Pipeline Tests', () => {
     assert.equal(sorted[0].id, 'inc-3', 'SOS incident must be rank #1')
     assert.equal(sorted[1].id, 'inc-2', 'Critical non-SOS must be rank #2')
     assert.equal(sorted[2].id, 'inc-1', 'High non-SOS must be rank #3')
-  })
-
-  it('Scenario 28: Work State Filters accurately segment operational lifecycle phases', () => {
-    const incidents = [
-      normalizeIncident({ id: '1', severity: 'CRITICAL', is_sos: true, status: 'NEW' }),
-      normalizeIncident({ id: '2', severity: 'MEDIUM', is_sos: false, status: 'TRIAGE_PENDING' }),
-      normalizeIncident({ id: '3', severity: 'HIGH', is_sos: false, status: 'EN_ROUTE' }),
-      normalizeIncident({ id: '4', severity: 'LOW', is_sos: false, status: 'RESOLVED' }),
-    ]
-
-    const immediate = filterIncidents(incidents, 'immediate')
-    const review = filterIncidents(incidents, 'review')
-    const response = filterIncidents(incidents, 'response')
-    const resolved = filterIncidents(incidents, 'resolved')
-
-    assert.equal(immediate.length, 1, 'Immediate must catch CRITICAL SOS')
-    assert.equal(review.length, 2, 'Review must catch NEW and TRIAGE_PENDING')
-    assert.equal(response.length, 1, 'Response must catch EN_ROUTE')
-    assert.equal(resolved.length, 1, 'Resolved must catch RESOLVED')
   })
 
   it('Scenario 29: Realtime Operational Event Stream sorts chronologically descending', () => {

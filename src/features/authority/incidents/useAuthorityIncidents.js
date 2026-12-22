@@ -81,9 +81,12 @@ export const normalizeIncident = (inc) => {
   }
 }
 
-export const useAuthorityIncidents = () => {
+/**
+ * @param {Object} [options]
+ * @param {string|null} [options.selectedId] The open incident. The URL owns it.
+ */
+export const useAuthorityIncidents = ({ selectedId = null } = {}) => {
   const [incidents, setIncidents] = useState([])
-  const [selectedIncidentId, setSelectedIncidentId] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
   const [connectivityStatus, setConnectivityStatus] = useState('CONNECTED')
@@ -105,20 +108,12 @@ export const useAuthorityIncidents = () => {
     if (result.success && Array.isArray(result.data)) {
       const normalized = result.data.map(normalizeIncident).filter(Boolean)
       setIncidents(normalized)
-      setSelectedIncidentId((prev) => {
-        if (prev && normalized.some((i) => i.id === prev)) return prev
-        return normalized[0]?.id || null
-      })
       setDataMode(isDemo ? 'SIMULATED' : 'LIVE')
       setLastSynchronizedAt(new Date().toISOString())
     } else if (isDemo) {
       // Explicit Simulated Demo Scenario Fallback
       const fallback = (authorityData.incidents || []).map(normalizeIncident).filter(Boolean)
       setIncidents(fallback)
-      setSelectedIncidentId((prev) => {
-        if (prev && fallback.some((i) => i.id === prev)) return prev
-        return fallback[0]?.id || null
-      })
       setDataMode('SIMULATED')
       setLastSynchronizedAt(new Date().toISOString())
     } else {
@@ -142,24 +137,15 @@ export const useAuthorityIncidents = () => {
       if (result.success && Array.isArray(result.data)) {
         const normalized = result.data.map(normalizeIncident).filter(Boolean)
         setIncidents(normalized)
-        setSelectedIncidentId((prev) => {
-          if (prev && normalized.some((i) => i.id === prev)) return prev
-          return normalized[0]?.id || null
-        })
         setDataMode(isDemo ? 'SIMULATED' : 'LIVE')
         setLastSynchronizedAt(new Date().toISOString())
       } else if (isDemo) {
         const fallback = (authorityData.incidents || []).map(normalizeIncident).filter(Boolean)
         setIncidents(fallback)
-        setSelectedIncidentId((prev) => {
-          if (prev && fallback.some((i) => i.id === prev)) return prev
-          return fallback[0]?.id || null
-        })
         setDataMode('SIMULATED')
         setLastSynchronizedAt(new Date().toISOString())
       } else {
         setIncidents([])
-        setSelectedIncidentId(null)
         setDataMode('UNAVAILABLE')
         setError(result.error?.message || 'Operational incident feed unavailable.')
       }
@@ -200,9 +186,6 @@ export const useAuthorityIncidents = () => {
         arrivalTimerRef.current = setTimeout(() => {
           setNewlyArrivedId((cur) => (cur === incidentId ? null : cur))
         }, 4000)
-
-        // If no incident was selected yet, select the newly arrived distress call
-        setSelectedIncidentId((cur) => cur || incidentId)
 
         return [newIncident, ...prev]
       })
@@ -345,10 +328,10 @@ export const useAuthorityIncidents = () => {
   // -------------------------------------------------------------------------
   // 3. Computed Selected Incident
   // -------------------------------------------------------------------------
-  const selectedIncident = useMemo(() => {
-    if (!selectedIncidentId) return incidents[0] || null
-    return incidents.find((inc) => inc.id === selectedIncidentId) || incidents[0] || null
-  }, [incidents, selectedIncidentId])
+  const selectedIncident = useMemo(
+    () => incidents.find((inc) => inc.id === selectedId) || null,
+    [incidents, selectedId]
+  )
 
   // -------------------------------------------------------------------------
   // 4. Status Transition Handler
@@ -404,35 +387,9 @@ export const useAuthorityIncidents = () => {
     setIsLoading(false)
   }, [refetch])
 
-  // Computed live metrics from real incidents
-  const computedMetrics = useMemo(() => {
-    const active = incidents.filter((inc) => !['RESOLVED', 'CANCELLED'].includes(inc.status))
-    const activeSos = active.filter((inc) => Boolean(inc.is_sos))
-    const critical = active.filter((inc) => inc.severity === 'CRITICAL')
-    const resolved = incidents.filter((inc) => inc.status === 'RESOLVED')
-    const triagePending = active.filter((inc) =>
-      ['NEW', 'TRIAGE_PENDING', 'AWAITING_DISPATCH'].includes(inc.status)
-    )
-
-    return {
-      active: active.length,
-      sosCount: activeSos.length,
-      activeSos: activeSos.length,
-      critical: critical.length,
-      resolved: resolved.length,
-      triagePending: triagePending.length,
-      activeIncidents: active.length,
-      criticalThreats: critical.length,
-      resolvedCount: resolved.length,
-      totalCount: incidents.length,
-    }
-  }, [incidents])
-
   return {
     incidents,
     selectedIncident,
-    setSelectedIncident: (inc) => setSelectedIncidentId(inc?.id || null),
-    setSelectedIncidentId,
     isLoading,
     error,
     dataMode,
@@ -441,7 +398,6 @@ export const useAuthorityIncidents = () => {
     newlyArrivedId,
     changeStatus,
     isUpdatingStatus,
-    computedMetrics,
     toggleDemoMode,
     resetDemoState,
     refetch,

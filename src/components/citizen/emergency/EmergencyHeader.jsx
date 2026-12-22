@@ -44,7 +44,7 @@ export const EmergencyHeader = ({
 
           <a
             href="tel:112"
-            className="inline-flex items-center gap-1.5 bg-salvus-critical text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors shadow-xs min-h-[36px]"
+            className="inline-flex items-center gap-1.5 bg-salvus-critical text-salvus-on-accent text-xs font-bold px-3 py-1.5 rounded-lg transition-colors shadow-xs min-h-[36px]"
             title="Dial national emergency services"
           >
             <span aria-hidden="true">📞</span>

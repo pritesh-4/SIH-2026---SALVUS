@@ -116,7 +116,7 @@ export const CitizenEmergency = () => {
               type="button"
               onClick={triggerSos}
               disabled={submittingState === 'submitting'}
-              className="w-full py-3.5 rounded-xl bg-salvus-critical hover:opacity-90 text-white text-xs font-bold tracking-wider uppercase transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full py-3.5 rounded-xl bg-salvus-critical hover:opacity-90 text-salvus-on-accent text-xs font-bold tracking-wider uppercase transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <span>{submittingState === 'submitting' ? '⏳' : '🚨'}</span>
               <span>
@@ -159,7 +159,7 @@ export const CitizenEmergency = () => {
               type="button"
               onClick={triggerSos}
               disabled={submittingState === 'submitting'}
-              className="w-full py-3.5 rounded-xl bg-salvus-critical hover:opacity-90 text-white text-xs font-bold tracking-wider uppercase transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+              className="w-full py-3.5 rounded-xl bg-salvus-critical hover:opacity-90 text-salvus-on-accent text-xs font-bold tracking-wider uppercase transition-colors cursor-pointer shadow-xs disabled:opacity-50"
             >
               {submittingState === 'submitting'
                 ? 'Transmitting Emergency SOS...'
@@ -257,7 +257,7 @@ export const CitizenEmergency = () => {
               <button
                 type="button"
                 onClick={() => navigate('/citizen')}
-                className="py-3 px-6 rounded-xl bg-salvus-safe hover:opacity-90 text-white font-bold text-xs tracking-wider uppercase transition-colors cursor-pointer shrink-0 shadow-xs"
+                className="py-3 px-6 rounded-xl bg-salvus-safe hover:opacity-90 text-salvus-on-accent font-bold text-xs tracking-wider uppercase transition-colors cursor-pointer shrink-0 shadow-xs"
               >
                 Return to Citizen Home
               </button>

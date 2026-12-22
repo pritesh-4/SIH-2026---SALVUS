@@ -1371,7 +1371,7 @@ export const CitizenProfile = () => {
                       checked={item.value}
                       disabled={item.locked}
                       onChange={() => handleTogglePrivacySetting(item.id)}
-                      ariaLabel={item.title}
+                      aria-label={item.title}
                     />
                   </div>
                 ))

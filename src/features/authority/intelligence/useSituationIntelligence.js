@@ -43,7 +43,8 @@ export const useSituationIntelligence = () => {
       }
 
       if (clRes.success && Array.isArray(clRes.data)) {
-        setIncidentClusters(clRes.data)
+        // One report is not a group
+        setIncidentClusters(clRes.data.filter((cluster) => cluster.incident_count > 1))
       } else {
         setIncidentClusters([])
       }

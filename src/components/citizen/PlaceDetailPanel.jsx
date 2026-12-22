@@ -332,7 +332,7 @@ export const PlaceDetailPanel = ({
         {place.phone && (
           <a
             href={`tel:${place.phone.replace(/[^0-9+]/g, '')}`}
-            className="px-4 py-2 rounded-xl bg-salvus-safe text-white font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-emerald-600 transition-colors shrink-0"
+            className="px-4 py-2 rounded-xl bg-salvus-safe text-salvus-on-accent font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-emerald-600 transition-colors shrink-0"
             aria-label={`Call ${place.name}`}
           >
             <span>📞</span>

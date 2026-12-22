@@ -8,21 +8,25 @@ import { StatusIndicator } from '../ui/StatusIndicator'
  * Plain, reassuring language without operational jargon.
  */
 export const SafetyStatusCard = ({
-  level = 'SAFE',
+  level = 'NO_DATA',
   status = null,
   badgeText = null,
-  title = "You're currently safe.",
-  subtitle = 'No known active hazards near you.',
-  freshnessLabel = 'Updated just now',
+  title = 'Checking your area',
+  subtitle = null,
+  freshnessLabel = null,
   onLocationPrompt = null,
 }) => {
-  const normLevel = (status || level || 'SAFE').toUpperCase()
+  const normLevel = (status || level || 'NO_DATA').toUpperCase()
 
-  let cardVariant = 'safe'
-  let indicatorStatus = 'safe'
-  let defaultBadge = 'No Known Active Hazards'
+  let cardVariant = 'neutral'
+  let indicatorStatus = 'neutral'
+  let defaultBadge = 'Not confirmed'
 
-  if (normLevel === 'CRITICAL') {
+  if (normLevel === 'SAFE') {
+    cardVariant = 'safe'
+    indicatorStatus = 'safe'
+    defaultBadge = 'No known hazards'
+  } else if (normLevel === 'CRITICAL') {
     cardVariant = 'critical'
     indicatorStatus = 'critical'
     defaultBadge = 'Critical Hazard Active'
@@ -34,14 +38,8 @@ export const SafetyStatusCard = ({
     cardVariant = 'warning'
     indicatorStatus = 'warning'
     defaultBadge = 'Hazard Watch'
-  } else if (normLevel === 'NO_DATA') {
-    cardVariant = 'neutral'
-    indicatorStatus = 'neutral'
-    defaultBadge = 'Live Data Reconnecting'
   } else if (normLevel === 'LOCATION_REQUIRED') {
-    cardVariant = 'neutral'
-    indicatorStatus = 'neutral'
-    defaultBadge = 'Location Access Off'
+    defaultBadge = 'Location is off'
   }
 
   const finalBadge = badgeText || defaultBadge

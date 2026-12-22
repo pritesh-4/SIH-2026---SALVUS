@@ -34,33 +34,30 @@ export const Button = forwardRef(
   ) => {
     // Base styles (calm typography, accessible focus ring, touch friendly)
     const baseStyles =
-      'inline-flex items-center justify-center font-medium transition-colors duration-150 select-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-salvus-info'
+      'inline-flex items-center justify-center font-semibold transition-colors duration-150 select-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50'
 
     // Variant Styles (Strict Semantic Color System, Zero Neon)
     const variantStyles = {
       primary:
-        'bg-salvus-text-primary text-salvus-bg hover:opacity-90 active:scale-[0.99] shadow-xs',
+        'bg-salvus-accent text-salvus-on-accent hover:bg-salvus-accent-hover active:scale-[0.99]',
       secondary:
         'bg-salvus-surface border border-salvus-border text-salvus-text-primary hover:bg-salvus-surface-hover hover:border-salvus-border-strong active:scale-[0.99]',
       quiet:
         'bg-transparent text-salvus-text-secondary hover:text-salvus-text-primary hover:bg-salvus-surface-hover',
       outline:
         'bg-transparent border border-salvus-border text-salvus-text-primary hover:bg-salvus-surface-hover hover:border-salvus-border-strong',
-      critical:
-        'bg-salvus-critical text-white hover:opacity-90 active:scale-[0.99] shadow-xs focus-visible:ring-salvus-critical',
-      danger:
-        'bg-salvus-critical text-white hover:opacity-90 active:scale-[0.99] shadow-xs focus-visible:ring-salvus-critical',
-      safe: 'bg-salvus-safe text-white hover:opacity-90 active:scale-[0.99] shadow-xs focus-visible:ring-salvus-safe',
-      warning:
-        'bg-salvus-warning text-white hover:opacity-90 active:scale-[0.99] shadow-xs focus-visible:ring-salvus-warning',
+      critical: 'bg-salvus-critical text-salvus-on-accent hover:opacity-90 active:scale-[0.99]',
+      danger: 'bg-salvus-critical text-salvus-on-accent hover:opacity-90 active:scale-[0.99]',
+      safe: 'bg-salvus-safe text-salvus-on-accent hover:opacity-90 active:scale-[0.99]',
+      warning: 'bg-salvus-warning text-salvus-on-accent hover:opacity-90 active:scale-[0.99]',
     }
 
     // Size Styles
     const sizeStyles = {
-      sm: 'text-xs px-2.5 py-1.5 rounded-lg gap-1.5 min-h-[32px]',
-      md: 'text-xs sm:text-sm px-4 py-2 rounded-lg gap-2 min-h-[40px]',
-      lg: 'text-sm sm:text-base font-semibold px-6 py-3 rounded-xl gap-2.5 min-h-[48px]',
-      icon: 'p-2 rounded-lg min-h-[36px] min-w-[36px]',
+      sm: 'text-sm px-3 py-1.5 rounded-lg gap-1.5 min-h-9',
+      md: 'text-sm px-4 py-2 rounded-lg gap-2 min-h-11',
+      lg: 'text-base px-6 py-3 rounded-xl gap-2.5 min-h-12',
+      icon: 'p-2 rounded-lg min-h-11 min-w-11',
     }
 
     const widthStyle = fullWidth ? 'w-full' : ''

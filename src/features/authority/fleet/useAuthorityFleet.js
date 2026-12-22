@@ -111,14 +111,6 @@ export const useAuthorityFleet = ({ selectedIncident = null, onIncidentRefetch =
     })
   }, [liveResponders, fleetCapabilityFilter, fleetStatusFilter])
 
-  const activeRespondersCount = useMemo(
-    () =>
-      liveResponders.filter((r) =>
-        ['ASSIGNED', 'EN_ROUTE', 'NEARBY', 'ON_SCENE'].includes(r.status)
-      ).length,
-    [liveResponders]
-  )
-
   const responderMapPoints = useMemo(() => {
     return liveResponders
       .filter(
@@ -131,7 +123,9 @@ export const useAuthorityFleet = ({ selectedIncident = null, onIncidentRefetch =
       .map((r) => ({
         id: r.id,
         name: `${r.unit_name || r.unitName || 'Unit'} (${r.team_lead || r.lead || 'Team'})`,
-        vessel: `${r.vehicle_type || r.vehicle || 'Rescue Vehicle'} · ${r.status || 'AVAILABLE'}`,
+        vessel: r.vehicle_type || r.vehicle || null,
+        capability: r.capability,
+        status: r.status,
         lat: r.latitude,
         lng: r.longitude,
         locationAvailable: true,
@@ -190,7 +184,6 @@ export const useAuthorityFleet = ({ selectedIncident = null, onIncidentRefetch =
     selectedResponderDetail,
     setSelectedResponderDetail,
     filteredFleet,
-    activeRespondersCount,
     responderMapPoints,
     currentlyAssignedResponder,
     updateStatus,

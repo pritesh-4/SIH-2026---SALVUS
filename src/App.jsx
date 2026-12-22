@@ -15,7 +15,11 @@ const CitizenMap = lazy(() => import('./pages/CitizenMap'))
 const CitizenAlerts = lazy(() => import('./pages/CitizenAlerts'))
 const CitizenProfile = lazy(() => import('./pages/CitizenProfile'))
 const CitizenEmergency = lazy(() => import('./pages/CitizenEmergency'))
-const AuthorityCommandCenter = lazy(() => import('./pages/AuthorityCommandCenter'))
+const AuthorityIncidents = lazy(() => import('./pages/AuthorityIncidents'))
+const AuthorityUnits = lazy(() => import('./pages/AuthorityUnits'))
+const AuthorityShelters = lazy(() => import('./pages/AuthorityShelters'))
+const AuthorityHazards = lazy(() => import('./pages/AuthorityHazards'))
+const AuthorityTeam = lazy(() => import('./pages/AuthorityTeam'))
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 
 const PageFallback = () => (
@@ -70,7 +74,11 @@ const App = () => {
                 {/* Authority Protected Application Routes (Requires AUTHORITY or SYSTEM role) */}
                 <Route element={<ProtectedRoute allowedRoles={['AUTHORITY', 'SYSTEM']} />}>
                   <Route path="/authority" element={<AuthorityLayout />}>
-                    <Route index element={<AuthorityCommandCenter />} />
+                    <Route index element={<AuthorityIncidents />} />
+                    <Route path="units" element={<AuthorityUnits />} />
+                    <Route path="shelters" element={<AuthorityShelters />} />
+                    <Route path="hazards" element={<AuthorityHazards />} />
+                    <Route path="team" element={<AuthorityTeam />} />
                     <Route path="command" element={<Navigate to="/authority" replace />} />
                   </Route>
                 </Route>

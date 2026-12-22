@@ -1,4 +1,5 @@
 import { useEffect, useRef, useId, useCallback } from 'react'
+import { X } from 'lucide-react'
 
 /**
  * Accessible Drawer/Slide-Over Panel
@@ -113,7 +114,7 @@ export const Drawer = ({
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descId}
-      className="fixed inset-0 z-50 flex bg-black/50 backdrop-blur-xs transition-opacity duration-150 animate-fadeIn"
+      className="fixed inset-0 z-50 flex bg-black/50 transition-opacity duration-150 animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose?.()
@@ -152,9 +153,9 @@ export const Drawer = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close panel"
-                className="p-1.5 rounded-lg text-salvus-text-muted hover:text-salvus-text-primary hover:bg-salvus-surface-hover transition-colors cursor-pointer select-none"
+                className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-lg text-salvus-text-secondary hover:bg-salvus-surface-hover hover:text-salvus-text-primary"
               >
-                ✕
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             )}
           </div>

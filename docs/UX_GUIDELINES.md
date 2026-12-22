@@ -37,62 +37,60 @@ Disaster interfaces operate under extreme environmental stress:
 
 ---
 
-## 3. Authority UX: 85–90% Neutral Slate Budget
+## 3. Authority UX: One List, One Map, One Next Step
 
-### 3.1 Visual Hierarchy & Spatial Anchor:
+### 3.1 Screens
 
-The Authority Command Center (`/authority`) uses a disciplined 3-column operational layout:
+A top bar (a bottom bar on phones) links five screens, each with its own URL. `/authority` is Incidents; the others are `/authority/units`, `/shelters`, `/hazards` and `/team`.
 
-1. **Left Column (Incident Queue):** Dense, scan-friendly triage list sorted by urgency.
-2. **Center Column (Tactical Map):** Full-screen Leaflet radar acting as the spatial anchor.
-3. **Right Column (Command Inspector & Logistics Tabs):** Contextual inspector with AI rationale, deterministic dispatch recommendations, fleet matrix, and shelter logistics.
+The Incidents screen answers "what needs me first?":
 
-### 3.2 Restrained Semantic Color Palette:
+1. **List:** Needs action, In progress, Closed. The most urgent report is on top.
+2. **Map:** incidents are round pins, units and shelters are square. The Layers menu turns kinds on and off.
+3. **Details:** open only when an incident is selected (`?incident=ID`). They show what happened, where, who is affected and one next step: Review, Send, Track, Resolve.
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        85–90% NEUTRAL SLATE BASE                       │
-│    Background: #080C12  │  Cards: #0C121B  │  Borders: #182332         │
-├────────────────────────────────────────────────────────────────────────┤
-│                       STRICT SEMANTIC ACCENT BUDGET                    │
-├─────────────────┬──────────────────────────────────────────────────────┤
-│ 🔴 RED (#EF4444) │ Critical Threat | Active SOS Beacon | Immediate Peril │
-├─────────────────┼──────────────────────────────────────────────────────┤
-│ 🟡 AMBER(#F59E0B)│ Triage Pending | Proximity Beacon (<100m) | Warning  │
-├─────────────────┼──────────────────────────────────────────────────────┤
-│ 🔵 BLUE (#3B82F6)│ Selected Item | Verified Dispatch | Active Telemetry  │
-├─────────────────┼──────────────────────────────────────────────────────┤
-│ 🟢 GREEN(#10B981)│ Safe Status | Resolved Evacuation | Open Bed Capacity │
-└─────────────────┴──────────────────────────────────────────────────────┘
-```
+AI reasoning, unit scores, photos and history sit behind "Show details". A person verifies every report and confirms every unit that is sent.
 
----
+| Width           | Layout                                         |
+| :-------------- | :--------------------------------------------- |
+| 1280px and more | List, map, details                             |
+| 1024 to 1279px  | List or details, plus the map                  |
+| Below 1024px    | List or Map (`?view=map`), details full screen |
 
-## 4. Typography & Layout Tokens
+### 3.2 Colour
 
-### 4.1 Type Hierarchy:
+Every colour is a token in `src/index.css`, with a light and a dark value. The theme follows the device until the user picks one.
 
-- **Primary Font:** Inter, system sans-serif fallback.
-- **Monospace Font:** JetBrains Mono / Fira Code (used for ticket IDs `#SV-2048`, coordinates `22.5726° N, 88.3639° E`, and VHF channels `VHF-14`).
-- **Headings:**
-  - `H1` (Page Headers): `text-xl font-bold tracking-tight text-white`
-  - `H2` (Card Headers): `text-sm font-semibold uppercase tracking-wider text-slate-300`
-  - `H3` (Inspector Labels): `text-xs font-medium text-slate-400`
-- **Body Text:** `text-sm text-slate-300 leading-relaxed`
+| Colour  | Use                                                    |
+| :------ | :----------------------------------------------------- |
+| Neutral | Surfaces, text, closed incidents                       |
+| Teal    | The main button, the selected item, units on a mission |
+| Red     | Danger to life only                                    |
+| Amber   | Needs a person's review, high severity, simulated data |
+| Green   | Free units, open shelters, finished actions            |
 
-### 4.2 Surface & Elevation Tokens:
-
-- `Surface 0 (App Canvas)`: `#080C12`
-- `Surface 1 (Card Background)`: `#0C121B`
-- `Surface 2 (Elevated Panels)`: `#121B27`
-- `Surface 3 (Hover States)`: `#182332`
-- `Borders & Dividers`: `#1E293B`
+A colour always comes with a word, and on the map with an icon.
 
 ---
 
-## 5. Accessibility & Defensive Design
+## 4. Typography & Layout
 
-1. **Dual Visual Cues (Never Color Alone):** Status indicators always pair color badges with explicit text labels and SVG icons (e.g. Red Circle + "CRITICAL" + AlertTriangle icon).
-2. **WCAG 2.1 AA Contrast Compliance:** Text against neutral slate backgrounds maintains a contrast ratio $\ge 4.5:1$ for standard text and $\ge 3:1$ for large headings.
-3. **Screen Reader Semantic Hierarchy:** Proper HTML5 landmark regions (`<header>`, `<main>`, `<nav>`, `<aside>`, `<section>`) and descriptive `aria-labels` on interactive map controls.
-4. **Motion Safeguards:** High-frequency animations (such as radar halos or vessel pulses) use subtle CSS transitions and respect `prefers-reduced-motion` settings.
+- **Font:** Inter. Numbers that change use `tabular-nums`.
+- **Size:** 14px or more for text in the main interface, 12px for badges only.
+- **Labels:** sentence case. No all-capital labels and no emoji as icons.
+- **Boxes:** no card inside a card. Use space or a divider line first.
+- **Buttons:** one main (teal) button per step. Its text names the action: "Send unit", not "Confirm".
+- **Touch:** controls that are used on a phone are at least 44px high.
+- **Every data area has four states:** loading, empty, failed and filled.
+
+---
+
+## 5. Accessibility
+
+1. **Contrast:** 4.5:1 or more for text, in both themes.
+2. **Keyboard:** every action works without a mouse. The focus ring shows at once, and dialogs keep the focus inside.
+3. **Map:** everything on the map can also be reached from a list.
+4. **Live updates:** a new report is announced once with `role="status"`. It never moves the focus or opens by itself.
+5. **Windows contrast themes:** the current choice gets an outline, because backgrounds are removed there.
+6. **Motion:** only when something changes, and none with `prefers-reduced-motion`.
+7. **Dark Reader:** switched off with `darkreader-lock`, because repainted colours lose their meaning.
