@@ -141,6 +141,8 @@ apiClient.interceptors.response.use(
     if (
       error.response?.status === 401 &&
       typeof window !== 'undefined' &&
+      // Not a request sent while signed out, nor a late answer to the session before this one
+      error.config?.headers?.Authorization === `Bearer ${getAuthToken()}` &&
       !/\/api\/auth\/(login|register|logout)/.test(error.config?.url || '')
     ) {
       // Dispatch custom event for AuthContext to handle logout/redirect

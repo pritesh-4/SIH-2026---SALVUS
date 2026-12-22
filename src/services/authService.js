@@ -114,10 +114,11 @@ export const validateLoginResponse = (data) => {
  *
  * @param {string} email - User email address
  * @param {string} password - User password
+ * @param {'CITIZEN'|'AUTHORITY'} portal - Side of the app to open
  * @returns {Promise<{success: boolean, data?: Object, error?: Object}>}
  */
-export const loginUser = (email, password) =>
-  startSession('/api/auth/login', { email: email.trim().toLowerCase(), password })
+export const loginUser = (email, password, portal) =>
+  startSession('/api/auth/login', { email: email.trim().toLowerCase(), password, portal })
 
 /**
  * Create a citizen account and sign in with it.

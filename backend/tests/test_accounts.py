@@ -187,3 +187,72 @@ async def test_deactivation_drops_live_connections(client, monkeypatch):
     res = await client.patch(f"/api/users/{account['id']}", json={"is_active": False})
     assert res.status_code == 200
     assert dropped == [account["id"]]
+
+
+async def _sign_in(client, email, password, portal):
+    return await client.post(
+        "/api/auth/login", json={"email": email, "password": password, "portal": portal}
+    )
+
+
+async def test_one_staff_email_opens_both_sides(anon_client):
+    demo = ("authority@salvus.demo", "Salvus@Authority2026")
+    staff = await _sign_in(anon_client, *demo, "AUTHORITY")
+    citizen = await _sign_in(anon_client, *demo, "CITIZEN")
+    assert staff.json()["user"]["role"] == "AUTHORITY"
+    assert citizen.json()["user"]["role"] == "CITIZEN"
+
+    # The citizen session has no staff rights, and changing the password does not add them
+    token = citizen.json()["access_token"]
+    assert (await anon_client.get("/api/users", headers=auth(token))).status_code == 403
+    changed = await anon_client.post(
+        "/api/auth/change-password",
+        json={"current_password": demo[1], "new_password": "another good one 7"},
+        headers=auth(token),
+    )
+    assert changed.json()["user"]["role"] == "CITIZEN"
+    token = changed.json()["access_token"]
+    assert (await anon_client.get("/api/users", headers=auth(token))).status_code == 403
+
+
+async def test_a_citizen_is_told_that_the_coordinator_side_is_closed(anon_client):
+    await _register(anon_client)
+    account = (NEW_CITIZEN["email"], NEW_CITIZEN["password"])
+    refused = await _sign_in(anon_client, *account, "AUTHORITY")
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "NOT_A_COORDINATOR"
+    assert "access_token" not in refused.text
+    wrong_password = await _sign_in(anon_client, account[0], "nope", "AUTHORITY")
+    assert wrong_password.status_code == 401
+    assert (await _sign_in(anon_client, *account, "CITIZEN")).status_code == 200
+
+
+async def test_a_citizen_account_can_become_staff(anon_client):
+    old = (await _register(anon_client)).json()
+    staff = {**NEW_CITIZEN, "password": "given by the chief", "role": "AUTHORITY"}
+    admin = await _admin(anon_client)
+    created = await anon_client.post("/api/users", json=staff, headers=admin)
+    assert created.status_code == 201
+    assert created.json()["data"]["id"] == old["user"]["id"]
+
+    # Whoever knew the old password gets nothing
+    old_session = await anon_client.get("/api/auth/me", headers=auth(old["access_token"]))
+    assert old_session.status_code == 401
+    assert (await _login(anon_client)).status_code == 401
+    login = await _login(anon_client, password="given by the chief")
+    assert login.json()["user"]["role"] == "AUTHORITY"
+    # A staff account is never replaced this way
+    again = await anon_client.post("/api/users", json=staff, headers=admin)
+    assert again.status_code == 409
+
+
+async def test_first_admin_is_created_beside_the_demo_one(test_db, anon_client, monkeypatch):
+    from app.services.user_service import bootstrap_admin
+
+    await _register(anon_client)
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", NEW_CITIZEN["email"])
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", "first admin password")
+    assert await bootstrap_admin(test_db) is True
+    assert await bootstrap_admin(test_db) is False
+    res = await _login(anon_client, password="first admin password")
+    assert res.json()["user"]["role"] == "AUTHORITY"

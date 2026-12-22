@@ -21,7 +21,11 @@ The demo passwords are public in this repository. `DEMO_MODE=true` turns on the 
 
 ### First authority account
 
-Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. The account is created once, if no active authority exists. All other staff accounts are created through `/api/users`.
+Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. The account is created once, if no active authority exists besides the public demo one. A citizen account with that address becomes the authority account, with the configured password. All other staff accounts are created through `/api/users`.
+
+### One email, two sides
+
+An account has one role. A staff account can also sign in on the citizen side: that session's token says `CITIZEN` and never gets staff rights, so going back needs a new sign-in with the password. A citizen cannot open the staff side.
 
 ---
 

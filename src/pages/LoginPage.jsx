@@ -14,6 +14,7 @@ import {
 import { useAuth } from '../hooks/useAuth'
 import { loadEmergencyCache } from '../lib/emergencyCache'
 import { validateFields } from '../lib/formFields'
+import { landingPath } from '../lib/landingPath'
 import { fetchDemoMode } from '../services/api'
 
 const EMAIL = { name: 'email', type: 'email', required: true }
@@ -26,9 +27,56 @@ const SIGN_UP_FIELDS = [
 
 // Public practice accounts (docs/DEMO.md). They exist only on a server in demo mode
 const DEMO_ACCOUNTS = [
-  { label: 'As a citizen', email: 'citizen@salvus.demo', password: 'Salvus@Citizen2026' },
-  { label: 'As a coordinator', email: 'authority@salvus.demo', password: 'Salvus@Authority2026' },
+  {
+    label: 'As a citizen',
+    email: 'citizen@salvus.demo',
+    password: 'Salvus@Citizen2026',
+    portal: 'CITIZEN',
+  },
+  {
+    label: 'As a coordinator',
+    email: 'authority@salvus.demo',
+    password: 'Salvus@Authority2026',
+    portal: 'AUTHORITY',
+  },
 ]
+
+const PORTALS = [
+  { value: 'CITIZEN', label: 'Citizen' },
+  { value: 'AUTHORITY', label: 'Coordinator' },
+]
+const PORTAL_KEY = 'salvus_login_portal'
+
+/** The side they were on the way to, or else the one they opened last on this device. */
+const firstPortal = (cameFrom = '') => {
+  if (cameFrom.startsWith('/authority')) return 'AUTHORITY'
+  if (cameFrom.startsWith('/citizen')) return 'CITIZEN'
+  return localStorage.getItem(PORTAL_KEY) === 'AUTHORITY' ? 'AUTHORITY' : 'CITIZEN'
+}
+
+const PortalChoice = ({ value, onChange }) => (
+  <fieldset>
+    <legend className="mb-2 text-sm font-medium">Sign in as</legend>
+    <div className="grid grid-cols-2 gap-2">
+      {PORTALS.map((portal) => (
+        <label
+          key={portal.value}
+          className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-salvus-border px-3 text-sm font-medium hover:bg-salvus-surface-hover has-checked:border-salvus-accent has-checked:bg-salvus-info-bg has-focus-visible:outline-2 has-focus-visible:outline-salvus-accent"
+        >
+          <input
+            type="radio"
+            name="portal"
+            value={portal.value}
+            checked={value === portal.value}
+            onChange={() => onChange(portal.value)}
+            className="h-4 w-4 accent-salvus-accent"
+          />
+          {portal.label}
+        </label>
+      ))}
+    </div>
+  </fieldset>
+)
 
 const Notices = ({ isSessionExpired }) => {
   const [hasOpenSos] = useState(() => Boolean(loadEmergencyCache()?.incidentId))
@@ -47,11 +95,12 @@ const Notices = ({ isSessionExpired }) => {
 }
 
 const LoginPage = () => {
-  const { login, register, isAuthenticated, isLoading, role } = useAuth()
+  const { login, register, isAuthenticated, isLoading, role, isSessionExpired } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const formRef = useRef(null)
   const [isSignUp, setIsSignUp] = useState(false)
+  const [portal, setPortal] = useState(() => firstPortal(location.state?.from?.pathname))
   const [isDemoServer, setIsDemoServer] = useState(false)
   const [values, setValues] = useState({ name: '', email: '', password: '' })
   const [errors, setErrors] = useState({})
@@ -65,9 +114,9 @@ const LoginPage = () => {
 
   useEffect(() => {
     if (isAuthenticated && !isLoading) {
-      navigate(role === 'AUTHORITY' ? '/authority' : '/citizen', { replace: true })
+      navigate(landingPath(role, location.state?.from), { replace: true })
     }
-  }, [isAuthenticated, isLoading, role, navigate])
+  }, [isAuthenticated, isLoading, role, navigate, location.state])
 
   const enter = async (what, request) => {
     setBusy(what)
@@ -75,6 +124,12 @@ const LoginPage = () => {
     const result = await request()
     setBusy(null)
     if (!result.success) setFailure(result.error)
+  }
+
+  const signIn = async (email, password, side) => {
+    const result = await login(email, password, side)
+    if (result.success) localStorage.setItem(PORTAL_KEY, side)
+    return result
   }
 
   const submit = (event) => {
@@ -91,7 +146,7 @@ const LoginPage = () => {
     enter('form', () =>
       isSignUp
         ? register(values.name.trim(), email, values.password)
-        : login(email, values.password)
+        : signIn(email, values.password, portal)
     )
   }
 
@@ -119,9 +174,18 @@ const LoginPage = () => {
 
         <Card className="mt-6 space-y-5">
           <h2 className="text-h2 font-semibold">{isSignUp ? 'Create an account' : 'Sign in'}</h2>
-          <Notices isSessionExpired={location.state?.reason === 'SESSION_EXPIRED'} />
+          <Notices isSessionExpired={isSessionExpired} />
           {failure && <Alert variant="critical">{failure}</Alert>}
           <form ref={formRef} onSubmit={submit} noValidate className="space-y-4">
+            {!isSignUp && (
+              <PortalChoice
+                value={portal}
+                onChange={(side) => {
+                  setPortal(side)
+                  setFailure(null)
+                }}
+              />
+            )}
             {isSignUp && (
               <FormField label="Full name" htmlFor="login-name" error={errors.name}>
                 <Input {...field('name')} autoComplete="name" />
@@ -165,6 +229,11 @@ const LoginPage = () => {
               {isSignUp ? 'Create account' : 'Sign in'}
             </Button>
           </form>
+          {!isSignUp && portal === 'AUTHORITY' && (
+            <p className="text-sm text-salvus-text-secondary">
+              Coordinator accounts are added by another coordinator, on the Team page.
+            </p>
+          )}
           <p className="text-sm">
             {isSignUp ? 'Have an account?' : 'New here?'}{' '}
             <button
@@ -176,7 +245,7 @@ const LoginPage = () => {
               }}
               className="min-h-11 cursor-pointer font-semibold text-salvus-info-text underline underline-offset-2"
             >
-              {isSignUp ? 'Sign in' : 'Create an account'}
+              {isSignUp ? 'Sign in' : 'Create a citizen account'}
             </button>
           </p>
         </Card>
@@ -188,12 +257,12 @@ const LoginPage = () => {
               [SIMULATION] Try it with practice data
             </h2>
             <div className="mt-2 grid grid-cols-2 gap-2">
-              {DEMO_ACCOUNTS.map(({ label, email, password }) => (
+              {DEMO_ACCOUNTS.map(({ label, email, password, portal: side }) => (
                 <Button
                   key={email}
                   loading={busy === label}
                   disabled={Boolean(busy)}
-                  onClick={() => enter(label, () => login(email, password))}
+                  onClick={() => enter(label, () => signIn(email, password, side))}
                 >
                   {label}
                 </Button>

@@ -8,7 +8,7 @@
  * - isAuthenticated: boolean
  * - isLoading: boolean
  * - error: string | null
- * - login(email, password): Promise<{success, error?}>
+ * - login(email, password, portal): Promise<{success, error?}>
  * - logout(): void
  * - role: string | null
  */

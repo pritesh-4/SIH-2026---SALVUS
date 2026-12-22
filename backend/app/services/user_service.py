@@ -114,10 +114,32 @@ async def create_user(
     return await get_user_by_id(db, user_id)
 
 
+async def create_staff(
+    db: aiosqlite.Connection,
+    *,
+    email: str,
+    password: str,
+    full_name: str,
+    role: UserRole,
+    responder_id: str | None = None,
+) -> dict:
+    """Create a staff login. A citizen account with this address becomes the staff account.
+
+    Its password is replaced and its sessions end: addresses are not verified at sign-up, so
+    whoever registered this one must not get staff rights by knowing the old password.
+    """
+    details = {"password": password, "full_name": full_name, "responder_id": responder_id}
+    existing = await get_user_by_email(db, email)
+    if existing and existing["role"] == UserRole.CITIZEN:
+        return await update_user(db, existing["id"], role=role, is_active=True, **details)
+    return await create_user(db, email=email, role=role, **details)
+
+
 async def update_user(
     db: aiosqlite.Connection,
     user_id: str,
     *,
+    role: UserRole | None = None,
     full_name: str | None = None,
     is_active: bool | None = None,
     responder_id: str | None = None,
@@ -125,6 +147,8 @@ async def update_user(
 ) -> dict | None:
     """Change an account. Deactivating it or setting a password ends all of its sessions."""
     changes: dict[str, object] = {}
+    if role is not None:
+        changes["role"] = role.value
     if full_name is not None:
         changes["full_name"] = full_name
     if is_active is not None:
@@ -146,11 +170,13 @@ async def update_user(
     return await get_user_by_id(db, user_id)
 
 
-async def start_session(db: aiosqlite.Connection, user: dict) -> tuple[str, int]:
-    """Issue a login token. Returns the token and its lifetime in seconds."""
+async def start_session(db: aiosqlite.Connection, user: dict, role: UserRole) -> tuple[str, int]:
+    """Issue a login token for the account's own role, or for the citizen side of any account.
+
+    Returns the token and its lifetime in seconds.
+    """
     cursor = await db.execute("SELECT credential_version FROM users WHERE id = ?", (user["id"],))
     row = await cursor.fetchone()
-    role = UserRole.from_str(user["role"])
     token = create_access_token(
         user_id=user["id"],
         role=role,
@@ -179,23 +205,33 @@ async def end_session(db: aiosqlite.Connection, user: AuthenticatedUser) -> None
 
 
 async def bootstrap_admin(db: aiosqlite.Connection) -> bool:
-    """Create the first authority account from the environment. Does nothing once one exists."""
+    """Create the first authority account from the environment. Does nothing once one exists.
+
+    The public demo account does not count: a demo server's owner needs a login of their own.
+    """
     email, password = config.bootstrap_admin_credentials()
-    cursor = await db.execute("SELECT 1 FROM users WHERE role = 'AUTHORITY' AND is_active = 1")
+    cursor = await db.execute(
+        "SELECT 1 FROM users WHERE role = 'AUTHORITY' AND is_active = 1 "
+        "AND email NOT LIKE '%@salvus.demo'"
+    )
     if await cursor.fetchone():
         return False
     if not email or not password:
         logger.warning(
-            "There is no authority account, so nobody can log in to the command center. "
+            "There is no authority account except a demo one. "
             "Set BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD, then restart."
         )
         return False
-    await create_user(
-        db,
-        email=email,
-        password=password,
-        full_name="Command Administrator",
-        role=UserRole.AUTHORITY,
-    )
+    try:
+        await create_staff(
+            db,
+            email=email,
+            password=password,
+            full_name="Command Administrator",
+            role=UserRole.AUTHORITY,
+        )
+    except EmailTakenError:
+        logger.error("BOOTSTRAP_ADMIN_EMAIL belongs to another staff account. Use another one.")
+        return False
     logger.info("Created the first authority account from the environment.")
     return True

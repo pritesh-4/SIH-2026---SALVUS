@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
@@ -49,6 +49,10 @@ class LoginRequest(BaseModel):
 
     email: str = Field(description="User email address")
     password: str = Field(description="User password")
+    portal: Literal[UserRole.CITIZEN, UserRole.AUTHORITY] | None = Field(
+        default=None,
+        description="Side to open. Every account may open the citizen one. Default: its own role",
+    )
 
 
 class RegisterRequest(BaseModel):
@@ -131,12 +135,13 @@ def _get_permissions_for_role(role: UserRole) -> list[str]:
     return []
 
 
-async def _login_response(db, user: dict) -> LoginResponse:
-    token, expires_in = await user_service.start_session(db, user)
+async def _login_response(db, user: dict, role: UserRole | None = None) -> LoginResponse:
+    role = role or UserRole.from_str(user["role"])
+    token, expires_in = await user_service.start_session(db, user, role)
     return LoginResponse(
         access_token=token,
         user=LoginUserResponse(
-            id=user["id"], email=user["email"], full_name=user["full_name"], role=user["role"]
+            id=user["id"], email=user["email"], full_name=user["full_name"], role=role
         ),
         expires_in=expires_in,
     )
@@ -185,7 +190,14 @@ async def login(payload: LoginRequest, request: Request):
             "Invalid email or password.",
             {"WWW-Authenticate": "Bearer"},
         )
-    return await _login_response(db, user)
+    if payload.portal == UserRole.AUTHORITY and user["role"] != UserRole.AUTHORITY:
+        raise api_error(
+            403,
+            "NOT_A_COORDINATOR",
+            "This email is not a coordinator account. Sign in as a citizen, or ask a coordinator "
+            "to add you on the Team page.",
+        )
+    return await _login_response(db, user, payload.portal)
 
 
 @router.post("/logout")
@@ -216,7 +228,7 @@ async def change_password(
         raise api_error(400, "WRONG_PASSWORD", "The current password is not correct.")
     account = await user_service.update_user(db, account["id"], password=payload.new_password)
     await disconnect_user(account["id"])
-    return await _login_response(db, account)
+    return await _login_response(db, account, user.role)
 
 
 @router.get("/me", response_model=UserProfileResponse)

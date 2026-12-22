@@ -52,7 +52,7 @@ export const AuthorityTeam = () => {
       {dialog?.kind === 'add' && (
         <FormDialog
           title="Add a person"
-          description="Give them the email and password yourself. Salvus does not send them."
+          description="Give them the email and password yourself. Salvus does not send them. If they already have a citizen account, use the same email: it becomes their staff account with this password."
           fields={newMemberFields(fleet.liveResponders)}
           submitLabel="Add person"
           onSubmit={addMember}

@@ -80,12 +80,16 @@ async def list_accounts(
 async def create_account(
     payload: AccountCreate, user: AuthenticatedUser = Depends(require_authority)
 ):
-    """Create a responder login linked to a unit, or another authority login."""
+    """Create a responder login linked to a unit, or another authority login.
+
+    A citizen account with this address becomes the staff account, with the new password.
+    """
     db = await get_database()
     if payload.responder_id:
         await _require_unit(db, payload.responder_id)
+    was_citizen = await user_service.get_user_by_email(db, payload.email)
     try:
-        account = await user_service.create_user(
+        account = await user_service.create_staff(
             db,
             email=payload.email,
             password=payload.password,
@@ -97,6 +101,8 @@ async def create_account(
         raise api_error(
             409, "EMAIL_TAKEN", "An account with this email address already exists."
         ) from e
+    if was_citizen:
+        await disconnect_user(account["id"])
     return AccountSingleResponse(data=account)
 
 

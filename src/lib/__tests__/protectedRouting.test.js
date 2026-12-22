@@ -8,6 +8,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AUTH_STATE } from '../../context/authContextDef.js'
+import { landingPath } from '../landingPath.js'
 import { cleanupSocketOnLogout, joinRoom } from '../realtime/socket.js'
 import { setAuthToken, getAuthToken, clearAuthToken } from '../../services/api.js'
 
@@ -90,31 +91,14 @@ test('5. Realtime room cleanup on user logout', () => {
   assert.ok(true, 'Socket cleaned up without throw')
 })
 
-test('6. Return URL extraction after login', () => {
-  const resolvePostLoginRedirect = (role, stateFrom) => {
-    const defaultPath = role === 'AUTHORITY' ? '/authority' : '/citizen'
-    if (!stateFrom || stateFrom === '/login' || stateFrom === '/') {
-      return defaultPath
-    }
-
-    const isCitizenTarget = stateFrom.startsWith('/citizen')
-    const isAuthorityTarget = stateFrom.startsWith('/authority')
-
-    if (role === 'CITIZEN' && isCitizenTarget) return stateFrom
-    if (role === 'AUTHORITY' && isAuthorityTarget) return stateFrom
-
-    return defaultPath
-  }
-
-  // Citizen returning to /citizen/alerts -> preserved
-  assert.equal(resolvePostLoginRedirect('CITIZEN', '/citizen/alerts'), '/citizen/alerts')
-
-  // Citizen attempting return to /authority -> overridden to /citizen
-  assert.equal(resolvePostLoginRedirect('CITIZEN', '/authority/command'), '/citizen')
-
-  // Authority returning to /authority/command -> preserved
-  assert.equal(resolvePostLoginRedirect('AUTHORITY', '/authority/command'), '/authority/command')
-
-  // Authority attempting return to /citizen/map -> overridden to /authority
-  assert.equal(resolvePostLoginRedirect('AUTHORITY', '/citizen/map'), '/authority')
+test('6. After sign-in, the page they wanted opens only on their own side', () => {
+  const from = (pathname, search = '') => ({ pathname, search })
+  assert.equal(landingPath('CITIZEN', from('/citizen/alerts')), '/citizen/alerts')
+  assert.equal(landingPath('CITIZEN', from('/authority/team')), '/citizen')
+  assert.equal(landingPath('AUTHORITY', from('/citizen/map')), '/authority')
+  assert.equal(
+    landingPath('AUTHORITY', from('/authority', '?incident=inc-1')),
+    '/authority?incident=inc-1'
+  )
+  assert.equal(landingPath('AUTHORITY', undefined), '/authority')
 })

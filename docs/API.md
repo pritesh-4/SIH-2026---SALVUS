@@ -30,9 +30,11 @@ Authenticates registered / seeded demo users using email and password credential
   ```json
   {
     "email": "citizen@salvus.demo",
-    "password": "Salvus@Citizen2026"
+    "password": "Salvus@Citizen2026",
+    "portal": "CITIZEN"
   }
   ```
+  `portal` is optional: `CITIZEN` or `AUTHORITY`, the side to open. Every account may open the citizen side; that session has citizen rights only. Without it the session has the account's own role.
 - **Response (200 OK):**
   ```json
   {
@@ -48,6 +50,7 @@ Authenticates registered / seeded demo users using email and password credential
   }
   ```
 - **Error (401 Unauthorized):** Generic failure to prevent user enumeration (`code: "AUTHENTICATION_FAILED"`).
+- **Error (403 Forbidden):** The password is right, but `portal` is `AUTHORITY` and the account is not one (`code: "NOT_A_COORDINATOR"`).
 
 ### `GET /api/auth/me`
 
@@ -89,7 +92,9 @@ Returns the currently authenticated user's profile and RBAC permissions.
 | `POST /api/users`                | `AUTHORITY` | Create a `RESPONDER` login (needs `responder_id`, the unit it acts for) or an `AUTHORITY` one. |
 | `PATCH /api/users/{id}`          | `AUTHORITY` | Rename, relink, reset the password or set `is_active`.                                         |
 
-Registering an address that is already used returns 409 `EMAIL_TAKEN`. Too many failed logins or
+Registering an address that is already used returns 409 `EMAIL_TAKEN`. `POST /api/users` with the
+address of a citizen account turns it into the staff account: its password is replaced and its
+sessions end. Too many failed logins or
 sign-ups return 429 `RATE_LIMIT_EXCEEDED` with a `Retry-After` header.
 
 ---

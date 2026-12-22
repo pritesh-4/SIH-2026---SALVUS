@@ -23,6 +23,7 @@ async def authenticate_token(token: str) -> AuthenticatedUser:
     """Verify a token's signature and, for login sessions, that the account still allows it.
 
     Role and responder unit come from the account row, so changing them takes effect at once.
+    A session started as a citizen stays one, also when the account is a staff account.
     Raises jwt.PyJWTError when the token is not acceptable.
     """
     user = verify_access_token(token)
@@ -49,7 +50,7 @@ async def authenticate_token(token: str) -> AuthenticatedUser:
 
     return user.model_copy(
         update={
-            "role": UserRole.from_str(row["role"]),
+            "role": user.role if user.is_citizen else UserRole.from_str(row["role"]),
             "name": row["full_name"],
             "scoped_responder_id": row["responder_id"],
         }
