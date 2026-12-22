@@ -1,122 +1,84 @@
 import { calculateDistanceKm } from '../../features/authority/incidents/incidentUtils'
-import { Badge } from '../ui/Badge'
-import { Button } from '../ui/Button'
+import { Badge, Button, Card, EmptyState, LoadingState } from '../ui'
 
-/**
- * Secondary Shelter Management Panel (Master Prompt 3 - Step 13)
- *
- * Organized evacuation hub overview:
- * - Real-time bed capacity and occupancy percentage
- * - Hazard proximity awareness
- * - Quick intake/release bed capacity adjustments
- */
-export const ShelterPanel = ({ liveShelters = [], liveHazards = [], onAdjustBeds }) => {
+const STATUSES = {
+  OPEN: { label: 'Open', variant: 'safe' },
+  NEAR_CAPACITY: { label: 'Almost full', variant: 'warning' },
+  FULL: { label: 'Full', variant: 'critical' },
+  CLOSED: { label: 'Closed', variant: 'neutral' },
+}
+
+const STEP = 25
+
+const isNearHazard = (shelter, hazards) =>
+  hazards.some((hazard) => {
+    if (hazard.severity !== 'CRITICAL' && hazard.severity !== 'WARNING') return false
+    const km = calculateDistanceKm(
+      shelter.latitude,
+      shelter.longitude,
+      hazard.latitude,
+      hazard.longitude
+    )
+    return km !== null && km <= Math.max(0.6, (hazard.affected_radius_km || 2) * 0.5)
+  })
+
+/** Shelters with their free beds, and buttons to keep the count right. */
+export const ShelterPanel = ({
+  liveShelters = [],
+  liveHazards = [],
+  isLoading = false,
+  onAdjustBeds,
+}) => {
+  if (isLoading && !liveShelters.length) {
+    return <LoadingState variant="skeleton" lines={6} label="Loading shelters" />
+  }
+  if (!liveShelters.length) return <EmptyState title="No shelters yet" />
+
   return (
-    <div className="space-y-3 flex-1 overflow-y-auto pr-1">
-      <div className="flex items-center justify-between pb-1 text-xs text-salvus-text-muted font-bold uppercase tracking-wider">
-        <span>EVACUATION HUBS</span>
-        <span>BED CAPACITY</span>
-      </div>
-
-      {liveShelters.length === 0 ? (
-        <div className="py-16 text-center text-xs text-salvus-text-muted">
-          No active evacuation shelters on grid.
-        </div>
-      ) : (
-        liveShelters.map((shl) => {
-          const avail = shl.available_beds != null ? shl.available_beds : null
-          const total = shl.total_beds != null ? shl.total_beds : null
-          const occPct = total && avail != null ? Math.round(((total - avail) / total) * 100) : null
-          const occ = shl.occupancy_rate || (occPct !== null ? `${occPct}%` : '—')
-          const supplies = shl.supplies_status || 'Status unlisted'
-
-          const isNearHazard = liveHazards.some((hz) => {
-            if (hz.severity !== 'CRITICAL' && hz.severity !== 'WARNING') return false
-            const d = calculateDistanceKm(shl.latitude, shl.longitude, hz.latitude, hz.longitude)
-            return d !== null && d <= Math.max(0.6, (hz.affected_radius_km || 2.0) * 0.5)
-          })
-
+    <Card padding="none">
+      <ul className="divide-y divide-salvus-border">
+        {liveShelters.map((shelter) => {
+          const status = STATUSES[shelter.status] || { label: 'Unknown', variant: 'neutral' }
+          const free = shelter.available_beds
           return (
-            <div
-              key={shl.id}
-              className={`p-3 rounded-xl text-xs space-y-2 border transition-colors ${
-                isNearHazard
-                  ? 'bg-salvus-critical-bg/40 border-salvus-critical-border'
-                  : 'bg-salvus-muted/30 border-salvus-border hover:border-salvus-border-strong hover:bg-salvus-surface-hover'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <strong className="text-salvus-text-primary text-xs truncate max-w-[160px] font-bold">
-                  {shl.name}
-                </strong>
-                <div className="flex items-center gap-1.5">
-                  {isNearHazard && (
-                    <Badge variant="critical" size="sm" dot={true}>
-                      Hazard Near
-                    </Badge>
+            <li key={shelter.id} className="flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
+              <div className="min-w-0 grow basis-60 text-sm">
+                <h2 className="font-semibold">{shelter.name}</h2>
+                <p className="text-salvus-text-secondary">{shelter.address}</p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <Badge variant={status.variant}>{status.label}</Badge>
+                  {isNearHazard(shelter, liveHazards) && (
+                    <Badge variant="critical">Near a hazard</Badge>
                   )}
-                  <Badge
-                    variant={
-                      shl.status === 'OPEN'
-                        ? 'safe'
-                        : shl.status === 'NEAR_CAPACITY'
-                          ? 'warning'
-                          : 'critical'
-                    }
-                    size="sm"
-                  >
-                    {shl.status || 'Status unlisted'}
-                  </Badge>
                 </div>
               </div>
-
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-salvus-safe font-bold font-mono">
-                  {avail != null ? `${avail} beds free` : 'Capacity unavailable'}
-                </span>
-                <span className="text-salvus-text-muted font-mono text-[11px]">
-                  {total != null ? `Total: ${total}` : 'Total unlisted'}
-                </span>
+              <p className="text-sm tabular-nums">
+                <strong className="block text-h2 font-semibold">{free ?? 'Unknown'}</strong>
+                of {shelter.total_beds ?? 'unknown'} beds free
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  disabled={!free}
+                  aria-label={`${STEP} people arrived at ${shelter.name}`}
+                  onClick={() => onAdjustBeds(shelter.id, free, -STEP)}
+                >
+                  {STEP} arrived
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={free == null || free >= shelter.total_beds}
+                  aria-label={`${STEP} people left ${shelter.name}`}
+                  onClick={() => onAdjustBeds(shelter.id, free, STEP)}
+                >
+                  {STEP} left
+                </Button>
               </div>
-
-              <div className="w-full bg-salvus-muted h-2 rounded-full overflow-hidden border border-salvus-border">
-                <div
-                  className={`h-full transition-all duration-300 ${shl.status === 'NEAR_CAPACITY' ? 'bg-salvus-warning' : 'bg-salvus-safe'}`}
-                  style={{ width: occPct !== null ? `${occPct}%` : '0%' }}
-                />
-              </div>
-
-              <div className="flex items-center justify-between text-[11px] text-salvus-text-secondary">
-                <span className="font-mono">Occupancy: {occ}</span>
-                <span className="truncate max-w-[130px]">Supplies: {supplies}</span>
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-salvus-border text-xs">
-                <span className="text-salvus-text-muted font-medium">Quick Adjust:</span>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    variant="quiet"
-                    size="sm"
-                    onClick={() => onAdjustBeds?.(shl.id, avail, -25)}
-                    className="text-xs text-salvus-text-secondary hover:text-salvus-text-primary"
-                  >
-                    +25 Intake
-                  </Button>
-                  <Button
-                    variant="quiet"
-                    size="sm"
-                    onClick={() => onAdjustBeds?.(shl.id, avail, 25)}
-                    className="text-xs text-salvus-text-secondary hover:text-salvus-text-primary"
-                  >
-                    -25 Released
-                  </Button>
-                </div>
-              </div>
-            </div>
+            </li>
           )
-        })
-      )}
-    </div>
+        })}
+      </ul>
+    </Card>
   )
 }
 

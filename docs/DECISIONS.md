@@ -120,7 +120,7 @@ This document formally records foundational architectural decisions, rationale, 
 - **Decision:** Decompose the Authority Command Center into an **Orchestrator Page** (`AuthorityCommandCenter.jsx`, ~400 lines) + **Domain Feature Modules** (`src/features/authority/`) + **Cohesive Presentation Components** (`src/components/authority/`).
 - **Why:** Keeps page components declarative, isolates socket listeners into domain owners to avoid redundant subscriptions, keeps presentation components testable, and prevents regression risks.
 - **Trade-offs:** Introduces multiple smaller files and requires a clean feature barrel (`src/features/authority/index.js`).
-- **Status:** **Active / Implemented ✅**
+- **Status:** **Replaced by ADR-018** (the feature modules and components stay, the single page does not)
 
 ---
 
@@ -178,4 +178,14 @@ This document formally records foundational architectural decisions, rationale, 
 - **Decision:** `mission_service.py` is the only writer of mission statuses and requires a verified incident. Every request has its own connection, and read-then-write code runs in `transaction(db)`.
 - **Why:** The three records cannot disagree, a person always confirms an incident before a unit is sent, and reports made at the same moment are all saved.
 - **Trade-offs:** SQLite allows one writer at a time, so writes queue. Move to PostgreSQL before running more than one server process.
+- **Status:** **Active / Implemented ✅**
+
+---
+
+## ADR-018: Authority Pages with One Shared Workspace
+
+- **Context:** The authority page showed metrics, queue, map, inspector, fleet, shelters and activity at once. It was hard to see what needed action first, and on a phone it was almost four screens long.
+- **Decision:** Split it into five pages. The layout owns the live data (`useAuthorityWorkspace`) and pages read it from the router outlet. The open incident and the phone's map view are in the URL.
+- **Why:** One next step per incident, live updates continue while changing page, and Back, reload and shared links work.
+- **Trade-offs:** All authority data loads on every authority page, also where only part of it is shown.
 - **Status:** **Active / Implemented ✅**

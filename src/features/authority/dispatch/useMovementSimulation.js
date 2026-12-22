@@ -1,132 +1,79 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { sendSimulationStep, advanceResponderLifecycle } from '../../../services/api'
 
+/**
+ * Demo only: drives the assigned unit along the current route.
+ *
+ * The route is copied when the run starts. Recalculated routes get shorter as the unit moves,
+ * so following the live one would skip points.
+ */
 export const useMovementSimulation = ({
   activeRoute = null,
   selectedIncident = null,
-  liveResponders = [],
+  assignedUnit = null,
   onStatusMessage = null,
 } = {}) => {
-  const [isSimulatingMovement, setIsSimulatingMovement] = useState(false)
-  const [simulationSpeedMultiplier, setSimulationSpeedMultiplier] = useState(1) // 1x, 2x, 5x
-  const simulationTimerRef = useRef(null)
-  const simStepIndexRef = useRef(0)
-
+  const [runningIncidentId, setRunningIncidentId] = useState(null)
+  const [speed, setSpeed] = useState(1) // 1x, 2x, 5x
+  const runRef = useRef(null)
   const isSendingRef = useRef(false)
 
-  useEffect(() => {
-    let isMounted = true
+  const isRunning = runningIncidentId !== null && runningIncidentId === selectedIncident?.id
 
-    if (!isSimulatingMovement || !activeRoute?.coordinates?.length || !selectedIncident) {
-      if (simulationTimerRef.current) {
-        clearInterval(simulationTimerRef.current)
-        simulationTimerRef.current = null
-      }
+  useEffect(() => {
+    if (!isRunning) return
+
+    const timer = setInterval(
+      async () => {
+        const run = runRef.current
+        if (!run || isSendingRef.current) return
+        isSendingRef.current = true
+        try {
+          if (run.step >= run.coordinates.length) {
+            clearInterval(timer)
+            setRunningIncidentId(null)
+            await advanceResponderLifecycle(run.unitId, 'ON_SCENE', 'simulation_engine')
+            onStatusMessage?.('Simulated unit reached the incident', 'success')
+            return
+          }
+          const [latitude, longitude] = run.coordinates[run.step]
+          const isLastStretch = run.step >= run.coordinates.length - 3
+          await sendSimulationStep({
+            responder_id: run.unitId,
+            incident_id: run.incidentId,
+            step_index: run.step,
+            total_steps: run.coordinates.length,
+            latitude,
+            longitude,
+            target_status: run.step === 0 ? 'EN_ROUTE' : isLastStretch ? 'NEARBY' : null,
+          })
+          run.step += 1
+        } finally {
+          isSendingRef.current = false
+        }
+      },
+      Math.max(200, 1000 / speed)
+    )
+    return () => clearInterval(timer)
+  }, [isRunning, speed, onStatusMessage])
+
+  const toggle = useCallback(() => {
+    if (isRunning) {
+      setRunningIncidentId(null)
       return
     }
-
-    const coords = activeRoute.coordinates
-    const totalSteps = coords.length
-    const assignedResp = liveResponders.find((r) => r.assigned_incident_id === selectedIncident.id)
-    const responderId = assignedResp?.id || activeRoute.responderId
-
-    if (!responderId) return
-
-    const intervalMs = Math.max(200, Math.floor(1000 / simulationSpeedMultiplier))
-
-    simulationTimerRef.current = setInterval(async () => {
-      if (!isMounted || isSendingRef.current) return
-
-      const idx = simStepIndexRef.current
-
-      if (idx >= totalSteps) {
-        // Destination reached -> Transition to ON_SCENE
-        clearInterval(simulationTimerRef.current)
-        simulationTimerRef.current = null
-        if (isMounted) {
-          setIsSimulatingMovement(false)
-        }
-        await advanceResponderLifecycle(responderId, 'ON_SCENE', 'simulation_engine')
-        if (isMounted && onStatusMessage) {
-          onStatusMessage(`⚓ Unit arrived at incident coordinates: ON SCENE`)
-        }
-        return
-      }
-
-      const [lat, lon] = coords[idx]
-
-      // Determine lifecycle milestone status
-      let targetStatus = null
-      if (idx === 0) {
-        targetStatus = 'EN_ROUTE'
-      } else if (idx >= totalSteps - 3) {
-        targetStatus = 'NEARBY'
-      }
-
-      isSendingRef.current = true
-      try {
-        // Stream simulated telemetry to backend
-        await sendSimulationStep({
-          responder_id: responderId,
-          incident_id: selectedIncident.id,
-          step_index: idx,
-          total_steps: totalSteps,
-          latitude: lat,
-          longitude: lon,
-          target_status: targetStatus,
-        })
-      } finally {
-        isSendingRef.current = false
-      }
-
-      if (isMounted) {
-        simStepIndexRef.current = idx + 1
-      }
-    }, intervalMs)
-
-    return () => {
-      isMounted = false
-      if (simulationTimerRef.current) {
-        clearInterval(simulationTimerRef.current)
-        simulationTimerRef.current = null
-      }
+    if (!assignedUnit || !selectedIncident || !activeRoute?.coordinates?.length) {
+      onStatusMessage?.('There is no route to simulate yet', 'warning')
+      return
     }
-  }, [
-    isSimulatingMovement,
-    activeRoute,
-    selectedIncident,
-    liveResponders,
-    simulationSpeedMultiplier,
-    onStatusMessage,
-  ])
-
-  const toggleMovementSimulation = useCallback(() => {
-    if (isSimulatingMovement) {
-      setIsSimulatingMovement(false)
-    } else {
-      simStepIndexRef.current = 0
-      setIsSimulatingMovement(true)
-      if (onStatusMessage) {
-        onStatusMessage(`▶ Simulated Telemetry Started (${simulationSpeedMultiplier}x)`)
-      }
+    runRef.current = {
+      unitId: assignedUnit.id,
+      incidentId: selectedIncident.id,
+      coordinates: activeRoute.coordinates,
+      step: 0,
     }
-  }, [isSimulatingMovement, simulationSpeedMultiplier, onStatusMessage])
+    setRunningIncidentId(selectedIncident.id)
+  }, [isRunning, assignedUnit, selectedIncident, activeRoute, onStatusMessage])
 
-  const stopMovementSimulation = useCallback(() => {
-    setIsSimulatingMovement(false)
-    simStepIndexRef.current = 0
-    if (simulationTimerRef.current) {
-      clearInterval(simulationTimerRef.current)
-      simulationTimerRef.current = null
-    }
-  }, [])
-
-  return {
-    isSimulatingMovement,
-    setIsSimulatingMovement,
-    simulationSpeedMultiplier,
-    setSimulationSpeedMultiplier,
-    toggleMovementSimulation,
-    stopMovementSimulation,
-  }
+  return { isRunning, speed, setSpeed, toggle }
 }

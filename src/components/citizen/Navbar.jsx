@@ -57,7 +57,7 @@ export const Navbar = ({ unreadAlertsCount = 0 }) => {
               <span>{item.label}</span>
               {item.badge > 0 && (
                 <span
-                  className="h-4 min-w-4 px-1 rounded-full bg-salvus-critical text-[10px] font-bold text-white flex items-center justify-center"
+                  className="h-4 min-w-4 px-1 rounded-full bg-salvus-critical text-[10px] font-bold text-salvus-on-accent flex items-center justify-center"
                   aria-hidden="true"
                 >
                   {item.badge > 99 ? '99+' : item.badge}
@@ -70,7 +70,7 @@ export const Navbar = ({ unreadAlertsCount = 0 }) => {
         {/* Right Section: Theme Toggle, Live Status & User Profile / Logout */}
         <div className="flex items-center gap-2.5 sm:gap-3.5 text-xs">
           {/* Operational Notification Center */}
-          <NotificationCenter align="right" />
+          <NotificationCenter />
 
           {/* Theme Toggle for Citizens */}
           <CitizenThemeToggle />

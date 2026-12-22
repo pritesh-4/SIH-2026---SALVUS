@@ -33,7 +33,7 @@ export const EmergencyTimeline = ({ timelineSteps = [], currentState = 'SOS_ACTI
               <div
                 className={`h-4.5 w-4.5 rounded-full flex items-center justify-center text-[10px] font-bold z-10 shrink-0 mt-0.5 transition-colors ${
                   isCompleted
-                    ? 'bg-salvus-safe text-white'
+                    ? 'bg-salvus-safe text-salvus-on-accent'
                     : isCurrent
                       ? 'bg-salvus-warning text-salvus-bg ring-2 ring-salvus-warning/30'
                       : isStepCancelled

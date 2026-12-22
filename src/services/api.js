@@ -226,6 +226,18 @@ export const normalizeApiError = (error, fallbackMessage = 'Operation failed') =
   }
 }
 
+/**
+ * All accounts, staff and citizens (authority only).
+ */
+export const fetchAccounts = async () => {
+  try {
+    const { data } = await apiClient.get('/api/users')
+    return { success: true, data: data.data }
+  } catch (error) {
+    return { success: false, error: normalizeApiError(error, 'Failed to load accounts'), data: [] }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Incident API Calls
 // ---------------------------------------------------------------------------

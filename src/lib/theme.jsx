@@ -36,7 +36,8 @@ export const ThemeProvider = ({ children, defaultTheme = 'system' }) => {
         root.classList.remove('dark')
         root.classList.add('light')
       }
-      root.style.colorScheme = effectiveTheme
+      // "only" stops browsers from repainting the light theme with their own dark colours
+      root.style.colorScheme = effectiveTheme === 'dark' ? 'dark' : 'only light'
     }
 
     if (theme === 'system') {

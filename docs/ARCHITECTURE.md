@@ -79,13 +79,13 @@ flowchart TB
 ### 2.1 Client Presentation Layer (`src/`)
 
 - **Authentication Gateway (`src/context/AuthContext.jsx`, `src/pages/LoginPage.jsx`):** Provides a centralized authentication session layer, single source of truth for auth state (`user`, `role`, `login`, `logout`), 401 response interceptor for automatic logout/redirection, and seamless role-based routing (`/citizen` vs `/authority`).
-- **Dual-Portal Orchestration:** Runs as a single-page React 19 application hosting both the Citizen Safety Console (`/citizen`, `/citizen/map`, `/citizen/alerts`, `/citizen/profile`, `/citizen/emergency`) and the Authority Command Center (`/authority`).
+- **Dual-Portal Orchestration:** Runs as a single-page React 19 application hosting both the Citizen Safety Console (`/citizen`, `/citizen/map`, `/citizen/alerts`, `/citizen/profile`, `/citizen/emergency`) and the Authority Command Center (`/authority`, `/authority/units`, `/authority/shelters`, `/authority/hazards`, `/authority/team`).
 - **Emergency Readiness System (`/citizen/profile`):** Replaces static profiles with live persistent identity, single-primary emergency contact management, medical records, privacy controls, and a real Web Audio emergency siren test tone.
 - **Offline Readiness & Emergency Pass Engine:** Caches minimal essential emergency data on device for zero-connectivity rescue desks with automated staleness detection (`SAVED`, `NEEDS_UPDATE`, `NOT_SAVED`).
 - **Cross-System SOS Integration:** Seamlessly feeds citizen profile identity, medical alerts, and primary contacts into the live SOS distress pipeline (`useEmergencyState.js`).
 - **Domain State Hooks:** Isolates remote server state, caching, and WebSocket subscriptions into clean feature modules (`src/features/authority/` and `src/features/citizen/`).
 - **State-Focused Progressive Disclosure:** Elevates only the single most critical focal point per emergency lifecycle milestone, eliminating cognitive overload for panic-stricken citizens.
-- **Strict Color Budget:** Authority Command Center adheres to an 85–90% neutral slate budget (`#080C12` base) with semantic colors reserved exclusively for operational meaning.
+- **Shared Authority Workspace:** `AuthorityLayout.jsx` calls `useAuthorityWorkspace` once and passes the live data to every authority page through the router outlet, so changing page does not reload it. Colour and layout rules are in `docs/UX_GUIDELINES.md`.
 
 ### 2.2 API Gateway & Security Layer (`backend/app/routes/`, `backend/app/auth/`, `backend/app/middleware/`)
 

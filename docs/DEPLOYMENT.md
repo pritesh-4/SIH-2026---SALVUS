@@ -166,7 +166,7 @@ Salvus utilizes SQLite in Write-Ahead Logging (`WAL`) mode. Understanding the st
 2. **Verify OpenAPI Docs:**
    Open `https://salvus-backend.onrender.com/docs` in a browser.
 3. **Verify Frontend Connectivity:**
-   Open `https://salvus.vercel.app/authority` and observe the bottom-right connection badge displays `LIVE` (green indicator).
+   Open `https://salvus.vercel.app/authority` and check that no connection problem is shown under the top bar.
 4. **Trigger End-to-End Test Beacon:**
    Open `/citizen` in one window and `/authority` in another; trigger an SOS beacon and confirm instant WebSocket appearance.
 

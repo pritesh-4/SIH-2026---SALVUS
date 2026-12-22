@@ -8,10 +8,10 @@ import { forwardRef } from 'react'
  * - elevated: Elevated surface with minimal calm shadow
  * - subtle: Light muted surface for secondary sections
  * - interactive: Hoverable card with subtle border transition
- * - safe: Status card with subtle left safe border
- * - warning: Status card with subtle left warning border
- * - critical: Status card with subtle left critical border
- * - info: Status card with subtle left info border
+ * - safe: Tinted surface with a matching border
+ * - warning: Tinted surface with a matching border
+ * - critical: Tinted surface with a matching border
+ * - info: Tinted surface with a matching border
  */
 export const Card = forwardRef(
   (
@@ -36,10 +36,10 @@ export const Card = forwardRef(
       subtle: 'bg-salvus-muted/40 border border-salvus-border/70',
       interactive:
         'bg-salvus-surface border border-salvus-border hover:border-salvus-border-strong cursor-pointer active:scale-[0.995]',
-      safe: 'bg-salvus-surface border border-salvus-border border-l-4 border-l-salvus-safe',
-      warning: 'bg-salvus-surface border border-salvus-border border-l-4 border-l-salvus-warning',
-      critical: 'bg-salvus-surface border border-salvus-border border-l-4 border-l-salvus-critical',
-      info: 'bg-salvus-surface border border-salvus-border border-l-4 border-l-salvus-info',
+      safe: 'bg-salvus-safe-bg border border-salvus-safe-border',
+      warning: 'bg-salvus-warning-bg border border-salvus-warning-border',
+      critical: 'bg-salvus-critical-bg border border-salvus-critical-border',
+      info: 'bg-salvus-info-bg border border-salvus-info-border',
     }
 
     const paddingStyles = {
@@ -68,7 +68,7 @@ export const Card = forwardRef(
             : undefined
         }
         className={`${baseStyles} ${variantStyles[variant] || variantStyles.default} ${
-          paddingStyles[padding] || paddingStyles.md
+          paddingStyles[padding] ?? paddingStyles.md
         } ${isInteractive ? 'focus-visible:ring-2 focus-visible:ring-salvus-info focus-visible:outline-none' : ''} ${className}`}
         {...props}
       >

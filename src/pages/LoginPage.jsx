@@ -399,7 +399,7 @@ export const LoginPage = () => {
             className={`w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer shadow-md ${
               isSubmitting
                 ? 'bg-salvus-info/60 text-white/70 cursor-wait'
-                : 'bg-salvus-info hover:bg-salvus-info/90 text-white active:scale-[0.98]'
+                : 'bg-salvus-info hover:bg-salvus-info/90 text-salvus-on-accent active:scale-[0.98]'
             }`}
           >
             {isSubmitting ? (

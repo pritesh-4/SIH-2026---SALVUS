@@ -1,10 +1,5 @@
 export { useAuthorityIncidents } from './incidents/useAuthorityIncidents'
-export {
-  getStatusBadge,
-  getSeverityBadge,
-  filterIncidents,
-  calculateDistanceKm,
-} from './incidents/incidentUtils'
+export { getStatusBadge, getSeverityBadge, calculateDistanceKm } from './incidents/incidentUtils'
 export { useAuthorityFleet } from './fleet/useAuthorityFleet'
 export { useAuthorityShelters } from './shelters/useAuthorityShelters'
 export { useSituationIntelligence } from './intelligence/useSituationIntelligence'

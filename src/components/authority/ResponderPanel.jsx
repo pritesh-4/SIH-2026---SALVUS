@@ -1,240 +1,136 @@
-import { Badge } from '../ui/Badge'
-import { Button } from '../ui/Button'
+import {
+  CAPABILITY_OPTIONS,
+  getCapabilityLabel,
+} from '../../features/authority/incidents/incidentUtils'
+import { Badge, Button, Card, EmptyState, FormField, LoadingState, Select } from '../ui'
 
-/**
- * Secondary Fleet Resource Management Panel (Master Prompt 3 - Step 13)
- *
- * Organized secondary resource inspection:
- * - Capability & status filters
- * - Unit details with radio channel, coordinates, crew load
- * - Quick status transitions & route plotting to active incident
- */
+const STATUSES = {
+  AVAILABLE: { label: 'Free', variant: 'safe' },
+  ASSIGNED: { label: 'Assigned', variant: 'info' },
+  EN_ROUTE: { label: 'On the way', variant: 'info' },
+  NEARBY: { label: 'Almost there', variant: 'info' },
+  ON_SCENE: { label: 'On scene', variant: 'info' },
+  OFFLINE: { label: 'Offline', variant: 'neutral' },
+}
+
+const Filter = ({ id, label, options, value, onChange }) => (
+  <FormField label={label} htmlFor={id}>
+    <Select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="all">All</option>
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </Select>
+  </FormField>
+)
+
+const Unit = ({ unit, isOpen, onToggle, onUpdateStatus }) => {
+  const status = STATUSES[unit.status] || { label: unit.status, variant: 'neutral' }
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={onToggle}
+        className="flex w-full cursor-pointer items-center justify-between gap-4 p-4 text-left text-sm hover:bg-salvus-surface-hover"
+      >
+        <span className="min-w-0">
+          <span className="block font-semibold">{unit.unit_name}</span>
+          <span className="block text-salvus-text-secondary">
+            {getCapabilityLabel(unit.capability)}
+          </span>
+        </span>
+        <Badge variant={status.variant}>{status.label}</Badge>
+      </button>
+      {isOpen && (
+        <div className="space-y-4 px-4 pb-4 text-sm">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+            <dt className="text-salvus-text-secondary">Leader</dt>
+            <dd>{unit.team_lead || 'Not set'}</dd>
+            <dt className="text-salvus-text-secondary">Vehicle</dt>
+            <dd>{unit.vehicle_type || 'Not set'}</dd>
+            <dt className="text-salvus-text-secondary">Radio</dt>
+            <dd>{unit.radio_channel || 'Not set'}</dd>
+            <dt className="text-salvus-text-secondary">On board</dt>
+            <dd className="tabular-nums">
+              {unit.current_load ?? 0} of {unit.max_capacity ?? 'unknown'}
+            </dd>
+          </dl>
+          {unit.assigned_incident_id ? (
+            <p className="text-salvus-text-secondary">
+              Change its status in the incident it is working on.
+            </p>
+          ) : (
+            <Button
+              variant="secondary"
+              onClick={() =>
+                onUpdateStatus(unit.id, unit.status === 'OFFLINE' ? 'AVAILABLE' : 'OFFLINE')
+              }
+            >
+              {unit.status === 'OFFLINE' ? 'Mark free' : 'Take offline'}
+            </Button>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+/** Units with filters. One opens at a time and shows its details. */
 export const ResponderPanel = ({
   filteredFleet = [],
   isLoadingFleet = false,
   fleetCapabilityFilter = 'all',
   fleetStatusFilter = 'all',
   selectedResponderDetail = null,
-  selectedIncident = null,
   onCapabilityFilterChange,
   onStatusFilterChange,
   onSelectResponderDetail,
   onCloseResponderDetail,
-  onSelectCandidateRoute,
   onUpdateResponderStatus,
-}) => {
-  const getStatusVariant = (status) => {
-    switch (status) {
-      case 'AVAILABLE':
-        return 'safe'
-      case 'ASSIGNED':
-      case 'EN_ROUTE':
-        return 'info'
-      case 'NEARBY':
-      case 'ON_SCENE':
-        return 'warning'
-      case 'OFFLINE':
-      default:
-        return 'neutral'
-    }
-  }
-
-  return (
-    <div className="space-y-3 flex-1 flex flex-col justify-between overflow-y-auto pr-1">
-      <div className="space-y-2">
-        {/* Filters */}
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          <select
-            value={fleetCapabilityFilter}
-            onChange={(e) => onCapabilityFilterChange?.(e.target.value)}
-            className="bg-salvus-surface border border-salvus-border text-salvus-text-primary p-2 rounded-lg text-xs"
-          >
-            <option value="all">All Capabilities</option>
-            <option value="FLOOD_BOAT">Flood Boat</option>
-            <option value="AMBULANCE">Ambulance</option>
-            <option value="STRETCHER_TEAM">Stretcher Team</option>
-            <option value="HAZMAT">Hazmat / Grid</option>
-          </select>
-
-          <select
-            value={fleetStatusFilter}
-            onChange={(e) => onStatusFilterChange?.(e.target.value)}
-            className="bg-salvus-surface border border-salvus-border text-salvus-text-primary p-2 rounded-lg text-xs"
-          >
-            <option value="all">All Statuses</option>
-            <option value="AVAILABLE">Available</option>
-            <option value="ASSIGNED">Assigned</option>
-            <option value="EN_ROUTE">En Route</option>
-            <option value="NEARBY">Nearby</option>
-            <option value="ON_SCENE">On Scene</option>
-            <option value="OFFLINE">Offline</option>
-          </select>
-        </div>
-
-        {/* Fleet List */}
-        {isLoadingFleet ? (
-          <div className="py-16 text-center text-xs text-salvus-text-muted space-y-2">
-            <span className="inline-block animate-spin">⏳</span>
-            <p>Updating fleet list...</p>
-          </div>
-        ) : filteredFleet.length === 0 ? (
-          <div className="py-16 text-center text-xs text-salvus-text-muted">
-            No response units currently match filter.
-          </div>
-        ) : (
-          filteredFleet.map((resp) => {
-            const isSelected = selectedResponderDetail?.id === resp.id
-            return (
-              <div
-                key={resp.id}
-                onClick={() => onSelectResponderDetail?.(resp)}
-                className={`bg-salvus-muted/30 border p-3 rounded-xl text-xs space-y-1.5 cursor-pointer transition-all ${
-                  isSelected
-                    ? 'border-salvus-info bg-salvus-info-bg/30 ring-1 ring-salvus-info shadow-xs'
-                    : 'border-salvus-border hover:border-salvus-border-strong hover:bg-salvus-surface-hover'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <strong className="text-salvus-text-primary text-xs truncate max-w-[160px] font-bold">
-                    {resp.unit_name}
-                  </strong>
-                  <Badge variant={getStatusVariant(resp.status)} size="sm">
-                    {resp.status}
-                  </Badge>
-                </div>
-
-                <p className="text-xs text-salvus-text-secondary font-medium">
-                  {resp.team_lead ? `${resp.team_lead} · ` : ''}
-                  {resp.vehicle_type || 'Vehicle unassigned'}
-                </p>
-
-                <div className="flex items-center justify-between text-xs text-salvus-text-muted pt-1 border-t border-salvus-border font-mono">
-                  <span>VHF: {resp.radio_channel || 'Unassigned'}</span>
-                  <span>
-                    Load: {resp.current_load != null ? resp.current_load : '—'} /{' '}
-                    {resp.max_capacity != null ? resp.max_capacity : '—'}
-                  </span>
-                </div>
-              </div>
-            )
-          })
-        )}
-      </div>
-
-      {/* Selected Responder Detail Sheet */}
-      {selectedResponderDetail && (
-        <div className="bg-salvus-surface-elevated border border-salvus-border p-3.5 rounded-xl text-xs space-y-2.5 mt-2 animate-fadeIn shadow-xs">
-          <div className="flex items-center justify-between border-b border-salvus-border pb-1.5">
-            <strong className="text-salvus-text-primary text-xs font-bold">
-              {selectedResponderDetail.unit_name}
-            </strong>
-            <button
-              type="button"
-              onClick={onCloseResponderDetail}
-              className="text-salvus-text-muted hover:text-salvus-text-primary text-xs p-0.5 cursor-pointer select-none"
-            >
-              ✕
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 text-xs text-salvus-text-secondary">
-            <div>
-              <span className="text-salvus-text-muted block text-[10px] uppercase font-semibold">
-                Capability
-              </span>
-              <span className="text-salvus-text-primary font-medium">
-                {selectedResponderDetail.capability
-                  ? selectedResponderDetail.capability.replace('_', ' ')
-                  : 'Capability unassigned'}
-              </span>
-            </div>
-            <div>
-              <span className="text-salvus-text-muted block text-[10px] uppercase font-semibold">
-                Radio Channel
-              </span>
-              <span className="text-salvus-text-primary font-medium font-mono">
-                {selectedResponderDetail.radio_channel || 'Unassigned'}
-              </span>
-            </div>
-            <div>
-              <span className="text-salvus-text-muted block text-[10px] uppercase font-semibold">
-                Coordinates
-              </span>
-              <span className="font-mono text-salvus-text-primary text-[11px]">
-                {typeof selectedResponderDetail.latitude === 'number' &&
-                typeof selectedResponderDetail.longitude === 'number' &&
-                !isNaN(selectedResponderDetail.latitude) &&
-                !isNaN(selectedResponderDetail.longitude)
-                  ? `${selectedResponderDetail.latitude.toFixed(4)}°N, ${selectedResponderDetail.longitude.toFixed(4)}°E`
-                  : 'Location unavailable'}
-              </span>
-            </div>
-            <div>
-              <span className="text-salvus-text-muted block text-[10px] uppercase font-semibold">
-                Crew Load
-              </span>
-              <span className="text-salvus-text-primary font-medium font-mono">
-                {selectedResponderDetail.current_load != null
-                  ? selectedResponderDetail.current_load
-                  : '—'}{' '}
-                /{' '}
-                {selectedResponderDetail.max_capacity != null
-                  ? selectedResponderDetail.max_capacity
-                  : '—'}
-              </span>
-            </div>
-          </div>
-
-          {selectedResponderDetail.assigned_incident_id && (
-            <div className="bg-salvus-info-bg border border-salvus-info-border p-2 rounded-lg text-xs text-salvus-info-text font-medium">
-              Assigned to Incident #{selectedResponderDetail.assigned_incident_id}
-            </div>
-          )}
-
-          {selectedIncident && (
-            <Button
-              variant="secondary"
-              size="sm"
-              fullWidth={true}
-              onClick={() => onSelectCandidateRoute?.(selectedResponderDetail)}
-              className="text-xs font-semibold"
-            >
-              📍 Plot Route to Selected Incident
-            </Button>
-          )}
-
-          <div className="grid grid-cols-3 gap-1.5 pt-1">
-            <Button
-              variant="quiet"
-              size="sm"
-              onClick={() => onUpdateResponderStatus?.(selectedResponderDetail.id, 'AVAILABLE')}
-              className="text-[11px]"
-            >
-              Available
-            </Button>
-
-            <Button
-              variant="quiet"
-              size="sm"
-              onClick={() => onUpdateResponderStatus?.(selectedResponderDetail.id, 'ON_SCENE')}
-              className="text-[11px]"
-            >
-              On Scene
-            </Button>
-
-            <Button
-              variant="quiet"
-              size="sm"
-              onClick={() => onUpdateResponderStatus?.(selectedResponderDetail.id, 'OFFLINE')}
-              className="text-[11px]"
-            >
-              Offline
-            </Button>
-          </div>
-        </div>
-      )}
+}) => (
+  <div className="space-y-4">
+    <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+      <Filter
+        id="unit-kind"
+        label="Type"
+        options={CAPABILITY_OPTIONS}
+        value={fleetCapabilityFilter}
+        onChange={onCapabilityFilterChange}
+      />
+      <Filter
+        id="unit-status"
+        label="Status"
+        options={Object.entries(STATUSES).map(([value, { label }]) => ({ value, label }))}
+        value={fleetStatusFilter}
+        onChange={onStatusFilterChange}
+      />
     </div>
-  )
-}
+    {isLoadingFleet && !filteredFleet.length ? (
+      <LoadingState variant="skeleton" lines={6} label="Loading units" />
+    ) : filteredFleet.length ? (
+      <Card padding="none" className="overflow-hidden">
+        <ul className="divide-y divide-salvus-border">
+          {filteredFleet.map((unit) => {
+            const isOpen = selectedResponderDetail?.id === unit.id
+            return (
+              <Unit
+                key={unit.id}
+                unit={unit}
+                isOpen={isOpen}
+                onToggle={() => (isOpen ? onCloseResponderDetail() : onSelectResponderDetail(unit))}
+                onUpdateStatus={onUpdateResponderStatus}
+              />
+            )
+          })}
+        </ul>
+      </Card>
+    ) : (
+      <EmptyState title="No unit matches" description="Change the filters to see more units." />
+    )}
+  </div>
+)
 
 export default ResponderPanel

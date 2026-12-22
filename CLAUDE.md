@@ -82,6 +82,7 @@ On the frontend, use the helpers in `src/lib/realtime/socket.js` (`joinRoom`, `s
 ### Frontend conventions
 
 - `src/services/api.js` owns the axios client, token storage and nearly all endpoint functions. These return `{ success, data, error }` instead of throwing, so check `success`. A 401 fires a `salvus:auth:unauthorized` window event that `AuthContext` handles.
+- `AuthorityLayout` calls `useAuthorityWorkspace` once. Authority pages read its data with `useOutletContext()` and must not call the data hooks again. The open incident is `?incident=ID` in the URL.
 - Feature hooks in `src/features/` own server state and socket subscriptions. `useEmergencyState.js` runs the whole citizen SOS journey: cache rehydration, cross-tab sync, GPS watch and socket updates. The local cache and cross-tab messages are only hints; the server (`/api/incidents/active`) is the source of truth.
 - Modules loaded by the Node tests need explicit `.js` extensions on their relative imports, all the way down, and cannot import JSX. Vite accepts extensionless imports, so this only breaks in `npm test`.
 - Colors come from the CSS variables and `salvus-*` Tailwind v4 tokens in `src/index.css` (light and dark). There is no Tailwind config file.

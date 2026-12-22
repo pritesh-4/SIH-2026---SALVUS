@@ -21,11 +21,11 @@ export const useIncidentTriage = ({ onRefetch = null, onStatusMessage = null } =
 
       if (result.success) {
         if (onStatusMessage) {
-          onStatusMessage(`✓ AI Triage verified for #${incident.ticket_id || incident.id}`)
+          onStatusMessage(`Report ${incident.ticket_id || incident.id} verified`, 'success')
         }
         if (onRefetch) onRefetch(true)
       } else if (onStatusMessage) {
-        onStatusMessage(`❌ ${result.error?.message || 'Verification failed'}`)
+        onStatusMessage(result.error?.message || 'Verification failed', 'error')
       }
       return result
     },
@@ -45,12 +45,13 @@ export const useIncidentTriage = ({ onRefetch = null, onStatusMessage = null } =
       if (result.success) {
         if (onStatusMessage) {
           onStatusMessage(
-            `✓ AI Triage adjusted & verified for #${incident.ticket_id || incident.id}`
+            `Report ${incident.ticket_id || incident.id} changed and verified`,
+            'success'
           )
         }
         if (onRefetch) onRefetch(true)
       } else if (onStatusMessage) {
-        onStatusMessage(`❌ ${result.error?.message || 'Adjustment failed'}`)
+        onStatusMessage(result.error?.message || 'Adjustment failed', 'error')
       }
       return result
     },
@@ -66,11 +67,14 @@ export const useIncidentTriage = ({ onRefetch = null, onStatusMessage = null } =
 
       if (result.success) {
         if (onStatusMessage) {
-          onStatusMessage(`✓ Re-evaluated triage for #${incident.ticket_id || incident.id}`)
+          onStatusMessage(
+            `New suggestion ready for ${incident.ticket_id || incident.id}`,
+            'success'
+          )
         }
         if (onRefetch) onRefetch(true)
       } else if (onStatusMessage) {
-        onStatusMessage(`❌ ${result.error?.message || 'Triage analysis failed'}`)
+        onStatusMessage(result.error?.message || 'Triage analysis failed', 'error')
       }
       return result
     },

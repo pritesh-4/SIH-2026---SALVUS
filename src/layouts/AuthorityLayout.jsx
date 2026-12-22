@@ -1,98 +1,95 @@
-import { useState, useEffect } from 'react'
-import { Outlet, Link } from 'react-router-dom'
-import { DevDemoControls } from '../components/common/DevDemoControls'
+import { Suspense, useState } from 'react'
+import { Link, Outlet } from 'react-router-dom'
+import { FlaskConical, TriangleAlert } from 'lucide-react'
+import { AccountMenu } from '../components/authority/AccountMenu'
+import { AuthorityNav } from '../components/authority/AuthorityNav'
+import { DemoToolsDialog } from '../components/authority/DemoToolsDialog'
 import { GlobalNotificationBanner } from '../components/common/GlobalNotificationBanner'
-import { AuthorityThemeToggle } from '../components/ui'
-import { useAuth } from '../hooks/useAuth'
+import { LiveBadge } from '../components/common/SimulatedBadge'
 import { NotificationCenter } from '../components/notifications/NotificationCenter'
+import { LoadingState } from '../components/ui'
+import { useAuthorityWorkspace } from '../features/authority/useAuthorityWorkspace'
+import { useAuth } from '../hooks/useAuth'
+
+/** Tells the dispatcher when the screen is not live, real data. Silent when it is. */
+const DataStatusStrip = ({ status, onRefresh }) => {
+  if (status.kind === 'live') return null
+  const isProblem = status.kind === 'problem'
+  const Icon = isProblem ? TriangleAlert : FlaskConical
+  return (
+    <div
+      role="status"
+      className="flex shrink-0 items-center gap-2 border-b border-salvus-warning-border bg-salvus-warning-bg px-4 py-1.5 text-sm text-salvus-warning-text"
+    >
+      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <p className="min-w-0 flex-1">
+        <strong className="font-semibold">{status.label}</strong> {status.detail}
+      </p>
+      {isProblem && (
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="-my-1 min-h-9 shrink-0 cursor-pointer rounded-lg px-2 font-semibold underline underline-offset-2"
+        >
+          Refresh now
+        </button>
+      )}
+    </div>
+  )
+}
 
 export const AuthorityLayout = () => {
   const { user, logout } = useAuth()
-  const [currentTime, setCurrentTime] = useState(() =>
-    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  )
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [])
+  const workspace = useAuthorityWorkspace()
+  const [isDemoToolsOpen, setIsDemoToolsOpen] = useState(false)
+  const { dataStatus, demo, groups, incidents, refreshAll } = workspace
 
   return (
-    <div className="min-h-screen bg-salvus-bg text-salvus-text-primary flex flex-col selection:bg-salvus-info selection:text-white transition-colors duration-200">
-      {/* System Notifications */}
+    <div className="flex h-dvh flex-col bg-salvus-bg text-salvus-text-primary">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-salvus-surface focus:px-4 focus:py-3"
+      >
+        Skip to content
+      </a>
       <GlobalNotificationBanner />
 
-      {/* Top High-Clarity Operations Header */}
-      <header className="w-full border-b border-salvus-border bg-salvus-surface/95 backdrop-blur-md sticky top-0 z-50 transition-colors">
-        <div className="max-w-[1760px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          {/* Brand & Sector Identity */}
-          <div className="flex items-center gap-3">
-            <Link to="/authority" className="flex items-center gap-2 group">
-              <span className="text-salvus-text-primary font-bold text-base tracking-wide group-hover:text-salvus-info transition-colors">
-                SALVUS
-              </span>
-              <span className="text-[10px] font-semibold bg-salvus-muted border border-salvus-border text-salvus-text-secondary px-2 py-0.5 rounded uppercase tracking-wide">
-                Ops Command
-              </span>
-            </Link>
-
-            <span className="hidden lg:inline text-salvus-text-muted">|</span>
-
-            {/* Operational Grid Status */}
-            <div className="hidden lg:flex items-center gap-2 text-xs text-salvus-text-secondary">
-              <span className="inline-flex h-2 w-2 rounded-full bg-salvus-safe"></span>
-              <span className="text-salvus-text-primary font-medium">Grid Online</span>
-              <span className="text-salvus-text-muted">·</span>
-              <span className="text-salvus-text-secondary text-[11px]">
-                Active Telemetry Stream
-              </span>
-            </div>
-          </div>
-
-          {/* Right Action: Clock, Theme Switcher & Operator Profile / Sign Out */}
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-1.5 text-xs text-salvus-text-secondary bg-salvus-surface-elevated border border-salvus-border px-2.5 py-1 rounded">
-              <span className="text-salvus-text-muted">Sys:</span>
-              <span className="text-salvus-text-primary font-medium font-mono">
-                {currentTime} IST
-              </span>
-            </div>
-
-            {/* Operational Notification Center */}
-            <NotificationCenter align="right" />
-
-            {/* Quiet Theme Toggle */}
-            <AuthorityThemeToggle />
-
-            {/* Authenticated Operator Badge & Logout */}
-            {user && (
-              <div className="flex items-center gap-2 pl-2 border-l border-salvus-border">
-                <span className="hidden xl:inline text-[11px] font-medium text-salvus-text-secondary">
-                  {user.name}
-                </span>
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-salvus-surface-elevated hover:bg-salvus-surface-hover border border-salvus-border text-salvus-text-secondary hover:text-salvus-critical text-xs font-semibold transition-colors cursor-pointer tracking-wide"
-                  title="Sign out of Salvus Command"
-                >
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            )}
-          </div>
+      <header className="relative z-40 flex h-14 shrink-0 items-center gap-4 border-b border-salvus-border bg-salvus-surface px-4">
+        <Link to="/authority" className="flex min-h-11 items-center text-lg font-bold">
+          Salvus
+        </Link>
+        <AuthorityNav needsActionCount={groups.needsAction.length} />
+        <div className="ml-auto flex items-center gap-1">
+          {dataStatus.kind === 'live' && <LiveBadge />}
+          <NotificationCenter />
+          <AccountMenu
+            name={user?.name}
+            onOpenDemoTools={
+              demo.isServerDemo || demo.isDemoMode ? () => setIsDemoToolsOpen(true) : null
+            }
+            onSignOut={logout}
+          />
         </div>
       </header>
+      <DataStatusStrip status={dataStatus} onRefresh={refreshAll} />
 
-      {/* Main Command Center Area */}
-      <main className="flex-1 w-full max-w-[1760px] mx-auto p-3 sm:p-4 lg:p-5">
-        <Outlet />
+      <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
+        <Suspense fallback={<LoadingState label="Loading…" />}>
+          <Outlet context={workspace} />
+        </Suspense>
       </main>
 
-      {/* Developer Demo & Resilience Panel */}
-      <DevDemoControls />
+      <AuthorityNav needsActionCount={groups.needsAction.length} isBottomBar />
+
+      <DemoToolsDialog
+        isOpen={isDemoToolsOpen}
+        onClose={() => setIsDemoToolsOpen(false)}
+        demo={demo}
+        connection={{
+          status: incidents.connectivityStatus,
+          lastSync: incidents.lastSynchronizedAt,
+        }}
+      />
     </div>
   )
 }

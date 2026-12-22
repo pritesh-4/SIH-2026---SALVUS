@@ -15,6 +15,8 @@
       name="description"
       content="Salvus Disaster Intelligence & Emergency Coordination Platform"
     />
+    <!-- Salvus has its own dark theme, and its colours carry meaning: ask Dark Reader not to repaint -->
+    <meta name="darkreader-lock" />
     <script>
       ;(function () {
         try {
@@ -30,7 +32,7 @@
             document.documentElement.classList.remove('dark')
             document.documentElement.classList.add('light')
           }
-          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light'
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'only light'
         } catch (e) {}
       })()
     </script>

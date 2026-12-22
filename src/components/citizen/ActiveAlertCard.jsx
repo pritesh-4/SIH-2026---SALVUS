@@ -28,7 +28,9 @@ export const ActiveAlertCard = ({
         ? 'warning'
         : variant === 'safe'
           ? 'safe'
-          : 'info'
+          : variant === 'neutral'
+            ? 'neutral'
+            : 'info'
 
   return (
     <Card

@@ -2,97 +2,95 @@
 
 @layer base {
   :root {
-    /* ===================================================
-       SALVUS DESIGN SYSTEM — LIGHT THEME
-       Calm, warm, highly accessible public-safety palette
-       =================================================== */
-    --bg-app: #f9fafb;
+    /* Light theme: soft neutral surfaces and one quiet teal.
+       Red means danger to life, amber means "needs a person's review". */
+    --bg-app: #f3f6f5;
     --bg-surface: #ffffff;
-    --bg-surface-elevated: #f3f4f6;
-    --bg-surface-hover: #e5e7eb;
-    --bg-muted: #f3f4f6;
+    --bg-surface-elevated: #f8faf9;
+    --bg-surface-hover: #ebf0ef;
+    --bg-muted: #e9efed;
 
-    --border-subtle: #e5e7eb;
-    --border-strong: #d1d5db;
-    --border-accent: #9ca3af;
+    --border-subtle: #dbe3e1;
+    --border-strong: #b5c2bf;
+    --border-accent: #8b9c98;
 
-    --text-primary: #111827;
-    --text-secondary: #4b5563;
-    --text-muted: #6b7280;
+    --text-primary: #17211f;
+    --text-secondary: #43514e;
+    --text-muted: #586764;
 
-    /* Semantic: Safe / Success */
-    --color-safe: #059669;
-    --color-safe-bg: #ecfdf5;
-    --color-safe-border: #a7f3d0;
-    --color-safe-text: #065f46;
+    --color-accent: #0f6b66;
+    --color-accent-hover: #0b5550;
+    --color-accent-bg: #e2f0ee;
+    --color-accent-border: #a5cfca;
+    --color-accent-text: #0b5550;
+    /* Text on a solid accent, safe, warning or critical fill */
+    --on-accent: #ffffff;
 
-    /* Semantic: Warning */
-    --color-warning: #d97706;
-    --color-warning-bg: #fffbeb;
-    --color-warning-border: #fde68a;
-    --color-warning-text: #92400e;
+    --color-safe: #1c7a4e;
+    --color-safe-bg: #e6f4ec;
+    --color-safe-border: #b0d9c2;
+    --color-safe-text: #14603c;
 
-    /* Semantic: Critical */
-    --color-critical: #dc2626;
-    --color-critical-bg: #fef2f2;
-    --color-critical-border: #fecaca;
-    --color-critical-text: #991b1b;
+    --color-warning: #a65a07;
+    --color-warning-bg: #fdf3e1;
+    --color-warning-border: #ecd09b;
+    --color-warning-text: #7c4304;
 
-    /* Semantic: Info */
-    --color-info: #2563eb;
-    --color-info-bg: #eff6ff;
-    --color-info-border: #bfdbfe;
-    --color-info-text: #1e40af;
+    --color-critical: #c0322f;
+    --color-critical-bg: #fcebea;
+    --color-critical-border: #efbcb9;
+    --color-critical-text: #952320;
 
-    --focus-ring: #2563eb;
+    --color-info: var(--color-accent);
+    --color-info-bg: var(--color-accent-bg);
+    --color-info-border: var(--color-accent-border);
+    --color-info-text: var(--color-accent-text);
+
+    --shadow-color: 23 33 31;
+    --focus-ring: #0f6b66;
     --focus-ring-offset: #ffffff;
   }
 
   .dark {
-    /* ===================================================
-       SALVUS DESIGN SYSTEM — DARK THEME
-       Refined, soft dark, non-neon professional palette
-       =================================================== */
-    --bg-app: #111318;
-    --bg-surface: #181c24;
-    --bg-surface-elevated: #1f242e;
-    --bg-surface-hover: #272d3a;
-    --bg-muted: #1f242e;
+    --bg-app: #101615;
+    --bg-surface: #171f1e;
+    --bg-surface-elevated: #1c2625;
+    --bg-surface-hover: #243130;
+    --bg-muted: #222d2c;
 
-    --border-subtle: #252b38;
-    --border-strong: #323a4a;
-    --border-accent: #3f4a5e;
+    --border-subtle: #2b3837;
+    --border-strong: #445553;
+    --border-accent: #5f7370;
 
-    --text-primary: #f3f4f6;
-    --text-secondary: #9ca3af;
-    --text-muted: #6b7280;
+    --text-primary: #e8eeed;
+    --text-secondary: #b6c3c1;
+    --text-muted: #95a5a2;
 
-    /* Semantic: Safe / Success */
-    --color-safe: #10b981;
-    --color-safe-bg: #072318;
-    --color-safe-border: #065f46;
-    --color-safe-text: #6ee7b7;
+    --color-accent: #62c2b8;
+    --color-accent-hover: #7dd0c7;
+    --color-accent-bg: #15322f;
+    --color-accent-border: #28564f;
+    --color-accent-text: #9adbd3;
+    --on-accent: #0b1514;
 
-    /* Semantic: Warning */
-    --color-warning: #f59e0b;
-    --color-warning-bg: #231906;
-    --color-warning-border: #78350f;
-    --color-warning-text: #fcd34d;
+    --color-safe: #5cc08d;
+    --color-safe-bg: #142f22;
+    --color-safe-border: #26553d;
+    --color-safe-text: #99dab8;
 
-    /* Semantic: Critical */
-    --color-critical: #ef4444;
-    --color-critical-bg: #220d10;
-    --color-critical-border: #881337;
-    --color-critical-text: #fca5a5;
+    --color-warning: #e2a54c;
+    --color-warning-bg: #33260f;
+    --color-warning-border: #61491d;
+    --color-warning-text: #f0c787;
 
-    /* Semantic: Info */
-    --color-info: #3b82f6;
-    --color-info-bg: #0e1a2e;
-    --color-info-border: #1e3a8a;
-    --color-info-text: #93c5fd;
+    --color-critical: #f07c76;
+    --color-critical-bg: #3a1c1b;
+    --color-critical-border: #6e3331;
+    --color-critical-text: #f8b4b0;
 
-    --focus-ring: #3b82f6;
-    --focus-ring-offset: #111318;
+    --shadow-color: 0 0 0;
+    --focus-ring: #62c2b8;
+    --focus-ring-offset: #101615;
   }
 }
 
@@ -134,6 +132,14 @@
   --color-salvus-text-secondary: var(--text-secondary);
   --color-salvus-text-muted: var(--text-muted);
 
+  /* Accent: buttons, links and selection */
+  --color-salvus-accent: var(--color-accent);
+  --color-salvus-accent-hover: var(--color-accent-hover);
+  --color-salvus-accent-bg: var(--color-accent-bg);
+  --color-salvus-accent-border: var(--color-accent-border);
+  --color-salvus-accent-text: var(--color-accent-text);
+  --color-salvus-on-accent: var(--on-accent);
+
   /* Semantic: Safe */
   --color-salvus-safe: var(--color-safe);
   --color-salvus-safe-bg: var(--color-safe-bg);
@@ -168,18 +174,21 @@ body {
   color: var(--text-primary);
   min-height: 100vh;
   margin: 0;
-  overflow-x: hidden;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease;
+  overflow-x: clip;
+  caret-color: var(--color-accent);
+}
+
+::selection {
+  background: var(--color-accent);
+  color: var(--on-accent);
 }
 
 /* ===================================================
    CUSTOM SCROLLBAR — adapts to theme
    =================================================== */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {
@@ -188,6 +197,8 @@ body {
 
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
+  border: 2px solid transparent;
+  background-clip: padding-box;
   border-radius: 9999px;
 }
 
@@ -212,16 +223,138 @@ body {
   z-index: 10;
 }
 
-/* Dark theme tiles */
+/* Muted street map, so the markers are the strongest thing on it */
 .dark .dark-tiles .leaflet-tile {
-  filter: brightness(0.62) invert(1) contrast(2.6) hue-rotate(205deg) saturate(0.28)
-    brightness(0.72);
+  filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.82) saturate(0.35);
 }
 
-/* Light theme tiles: clean, slightly optimized contrast without harsh inversion */
-.light .dark-tiles .leaflet-tile,
-.light .light-tiles .leaflet-tile {
-  filter: contrast(1.05) saturate(1.1);
+.light .dark-tiles .leaflet-tile {
+  filter: saturate(0.3) contrast(0.88) brightness(1.05);
+}
+
+/* Markers: the shape tells the kind (round = report, square = unit or place),
+   the colour tells the state. Built in src/lib/mapMarkers.js. */
+.map-pin {
+  --tone: var(--text-muted);
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--bg-surface);
+  border-radius: 9999px;
+  background: var(--tone);
+  color: var(--on-accent);
+  box-shadow: 0 1px 4px rgb(var(--shadow-color) / 0.35);
+}
+
+.map-pin svg {
+  width: 58%;
+  height: 58%;
+}
+
+.map-pin-square {
+  border-color: var(--tone);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--tone);
+}
+
+.map-pin-critical {
+  --tone: var(--color-critical);
+}
+.map-pin-warning {
+  --tone: var(--color-warning);
+}
+.map-pin-accent {
+  --tone: var(--color-accent);
+}
+.map-pin-safe {
+  --tone: var(--color-safe);
+}
+
+.map-pin-selected {
+  outline: 3px solid var(--text-primary);
+  outline-offset: 1px;
+}
+
+.map-pin-dim {
+  opacity: 0.45;
+}
+
+.map-you {
+  width: 100%;
+  height: 100%;
+  border: 3px solid var(--bg-surface);
+  border-radius: 9999px;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent);
+}
+
+.map-you-approximate {
+  background: var(--color-warning);
+  box-shadow: 0 0 0 3px var(--color-warning);
+}
+
+.map-route {
+  stroke: var(--color-accent);
+}
+.map-route-casing {
+  stroke: var(--bg-surface);
+}
+.map-accuracy {
+  stroke: var(--color-accent);
+  fill: var(--color-accent);
+}
+.map-hazard {
+  stroke: var(--color-warning);
+  fill: var(--color-warning);
+}
+.map-hazard-critical {
+  stroke: var(--color-critical);
+  fill: var(--color-critical);
+}
+
+.map-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9999px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgb(var(--shadow-color) / 0.2);
+}
+
+.map-popup {
+  min-width: 200px;
+  max-width: 260px;
+  padding: 12px 32px 12px 14px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.map-popup strong {
+  display: block;
+  font-size: 15px;
+}
+
+.map-popup p {
+  margin: 4px 0 0 !important;
+}
+
+.map-popup button {
+  margin-top: 10px;
+  min-height: 36px;
+  width: 100%;
+  border-radius: 8px;
+  background: var(--color-accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* Popups in Light & Dark Mode */
@@ -230,13 +363,9 @@ body {
   color: var(--text-primary) !important;
   border: 1px solid var(--border-subtle) !important;
   border-radius: 12px !important;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15) !important;
+  box-shadow: 0 6px 20px rgb(var(--shadow-color) / 0.18) !important;
   padding: 0 !important;
   overflow: hidden;
-}
-
-.dark .leaflet-popup-content-wrapper {
-  box-shadow: 0 16px 32px -4px rgba(0, 0, 0, 0.6) !important;
 }
 
 .leaflet-popup-content {
@@ -246,17 +375,6 @@ body {
 }
 
 .leaflet-popup-content p {
-  color: var(--text-secondary) !important;
-}
-
-.leaflet-popup-content .text-slate-100,
-.leaflet-popup-content .text-slate-200,
-.leaflet-popup-content .text-slate-300 {
-  color: var(--text-primary) !important;
-}
-
-.leaflet-popup-content .text-slate-400,
-.leaflet-popup-content .text-slate-500 {
   color: var(--text-secondary) !important;
 }
 
@@ -278,10 +396,13 @@ body {
   border: 1px solid var(--border-subtle) !important;
   border-radius: 8px !important;
   overflow: hidden !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1) !important;
+  box-shadow: 0 1px 4px rgb(var(--shadow-color) / 0.15) !important;
 }
 
 .leaflet-bar a {
+  width: 40px !important;
+  height: 40px !important;
+  line-height: 40px !important;
   background-color: var(--bg-surface) !important;
   color: var(--text-secondary) !important;
   border-bottom: 1px solid var(--border-subtle) !important;
@@ -398,5 +519,30 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+.leaflet-container .leaflet-control-attribution {
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.leaflet-container .leaflet-control-attribution a {
+  color: var(--text-secondary);
+}
+
+/* Windows contrast themes drop our background colours, so mark the current choice with an outline */
+@media (forced-colors: active) {
+  [aria-pressed='true'],
+  [aria-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .leaflet-container .leaflet-control-zoom a {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    forced-color-adjust: none;
   }
 }

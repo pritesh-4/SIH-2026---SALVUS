@@ -94,7 +94,7 @@ export const BottomNav = ({ unreadAlertsCount = 0 }) => {
               {item.icon}
               {item.badge > 0 && (
                 <span
-                  className="absolute -top-1 -right-1 h-3.5 min-w-3.5 px-0.5 rounded-full bg-salvus-critical text-[9px] font-bold text-white flex items-center justify-center"
+                  className="absolute -top-1 -right-1 h-3.5 min-w-3.5 px-0.5 rounded-full bg-salvus-critical text-[9px] font-bold text-salvus-on-accent flex items-center justify-center"
                   aria-hidden="true"
                 >
                   {item.badge > 99 ? '99+' : item.badge}

@@ -17,6 +17,7 @@ import {
   formatRelativeFreshness,
 } from '../services/locationIntelligenceService'
 import { LANDMARKS } from '../lib/location'
+import { describeNoAdvisory } from '../lib/areaSafety'
 
 export const CitizenHome = () => {
   const navigate = useNavigate()
@@ -184,6 +185,9 @@ export const CitizenHome = () => {
     location.permission === 'DENIED' ||
     !location.latitude
 
+  // Never SAFE until the check for this location has come back
+  const areaLevel = isLocationOff ? 'LOCATION_REQUIRED' : safetyStatus?.level || 'NO_DATA'
+
   const isLandmark = location.source === 'LANDMARK' || location.isFallback
 
   return (
@@ -243,7 +247,7 @@ export const CitizenHome = () => {
                 type="button"
                 onClick={() => requestLocation({ timeout: 8000 })}
                 disabled={isAcquiring}
-                className="px-3.5 py-1.5 rounded-xl bg-salvus-info text-white text-xs font-bold hover:bg-sky-600 transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded-xl bg-salvus-info text-salvus-on-accent text-xs font-bold hover:bg-salvus-accent-hover transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <span>{isAcquiring ? '⏳' : '📍'}</span>
                 <span>{isAcquiring ? 'Detecting...' : 'Detect GPS Location'}</span>
@@ -299,10 +303,16 @@ export const CitizenHome = () => {
         <div className="lg:col-span-7 flex flex-col gap-4">
           {/* STEP 2: CURRENT AREA STATUS */}
           <SafetyStatusCard
-            level={safetyStatus?.level || (isLocationOff ? 'LOCATION_REQUIRED' : 'SAFE')}
+            level={areaLevel}
             badgeText={safetyStatus?.badgeText}
-            title={safetyStatus?.headline || "You're currently safe."}
-            subtitle={safetyStatus?.description || 'No active hazard warnings near your location.'}
+            title={
+              isLocationOff
+                ? "We can't check your area yet"
+                : safetyStatus?.headline || 'Checking your area'
+            }
+            subtitle={
+              safetyStatus?.description || 'Waiting for the weather and disaster feeds to answer.'
+            }
             freshnessLabel={statusFreshness}
             onLocationPrompt={requestLocation}
           />
@@ -339,13 +349,7 @@ export const CitizenHome = () => {
                 )}`}
               />
             ) : (
-              <ActiveAlertCard
-                variant="safe"
-                badgeText="All Clear · Normal"
-                headline="No Active Hazard Advisories"
-                description="Weather and municipal monitoring feeds report calm, normal conditions in your immediate area."
-                source="Live weather & municipal monitoring"
-              />
+              <ActiveAlertCard {...describeNoAdvisory(areaLevel)} whatToDo={null} />
             )}
           </div>
 
@@ -475,11 +479,11 @@ export const CitizenHome = () => {
               legend={[
                 { label: 'You', colorClass: isLandmark ? 'bg-amber-400' : 'bg-salvus-info' },
                 {
-                  label: `Shelters (${intelData.shelters.length || 3})`,
+                  label: `Shelters (${intelData.shelters.length})`,
                   colorClass: 'bg-salvus-safe',
                 },
                 {
-                  label: `Hazards (${intelData.hazards.length || 0})`,
+                  label: `Hazards (${intelData.hazards.length})`,
                   colorClass: 'bg-salvus-critical',
                 },
               ]}

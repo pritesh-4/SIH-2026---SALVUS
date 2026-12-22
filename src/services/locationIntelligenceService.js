@@ -14,6 +14,7 @@
 import { fetchHazards, fetchRecommendedShelters, fetchWeatherIntelligence, apiClient } from './api'
 import { hasMovedSignificantly } from './placesService'
 import { formatRelativeFreshness } from '../lib/freshness'
+import { feedAnswered } from '../lib/areaSafety'
 
 export { formatRelativeFreshness }
 
@@ -55,7 +56,8 @@ export const fetchAreaSafetyStatus = async (lat, lon) => {
                 : d.level === 'SAFE'
                   ? 'No Known Active Hazards'
                   : 'Status Unconfirmed',
-        headline: d.headline || (d.level === 'SAFE' ? "You're currently safe." : 'Hazard Advisory'),
+        headline:
+          d.headline || (d.level === 'SAFE' ? 'No known hazards near you' : 'Hazard Advisory'),
         description: d.description || 'No known active hazards near your location.',
         recommendedAction: d.recommended_action || 'Continue normal precautions.',
         activeHazardsCount: d.active_hazards_count,
@@ -230,7 +232,7 @@ export const loadCitizenLocationContext = async ({ location, force = false }) =>
           safetyStatus = {
             level: 'SAFE',
             badgeText: 'No Known Active Hazards',
-            headline: "You're currently safe.",
+            headline: 'No known hazards near you',
             description:
               'No active hazard warnings near you. Monitored channels report calm, clear conditions.',
             recommendedAction: 'All local emergency monitoring channels report normal conditions.',
@@ -239,12 +241,12 @@ export const loadCitizenLocationContext = async ({ location, force = false }) =>
             dataProvenance: 'LIVE',
           }
         }
-      } else if (hazardsRes.status === 'fulfilled') {
-        // Active fetch succeeded with empty hazard list -> Verified Safe
+      } else if (feedAnswered(hazardsRes)) {
+        // The feeds answered and list nothing here
         safetyStatus = {
           level: 'SAFE',
           badgeText: 'No Known Active Hazards',
-          headline: "You're currently safe.",
+          headline: 'No known hazards near you',
           description:
             'No known active hazards near you. Weather and emergency feeds report calm conditions.',
           recommendedAction: 'Monitored live via weather and civil defense feeds.',

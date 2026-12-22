@@ -28,8 +28,7 @@ export const Badge = forwardRef(
     },
     ref
   ) => {
-    const baseStyles =
-      'inline-flex items-center font-medium rounded-md border select-none transition-colors'
+    const baseStyles = 'inline-flex items-center font-medium rounded-md border whitespace-nowrap'
 
     const variantStyles = {
       neutral: 'bg-salvus-muted text-salvus-text-secondary border-salvus-border',
@@ -50,8 +49,8 @@ export const Badge = forwardRef(
     }
 
     const sizeStyles = {
-      sm: 'text-[11px] px-2 py-0.5 gap-1.5',
-      md: 'text-xs px-2.5 py-1 gap-2',
+      sm: 'text-xs px-2 py-0.5 gap-1.5',
+      md: 'text-sm px-2 py-0.5 gap-1.5',
     }
 
     const fontStyle = isMono ? 'font-mono' : 'font-sans'

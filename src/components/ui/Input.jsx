@@ -11,7 +11,7 @@ export const Label = forwardRef(
     <label
       ref={ref}
       htmlFor={htmlFor}
-      className={`block text-xs font-semibold text-salvus-text-secondary select-none mb-1.5 ${className}`}
+      className={`block text-sm font-medium text-salvus-text-primary select-none mb-1.5 ${className}`}
       {...props}
     >
       {children}
@@ -28,7 +28,7 @@ Label.displayName = 'Label'
 export const Input = forwardRef(
   ({ error = false, className = '', disabled = false, ...props }, ref) => {
     const baseStyles =
-      'w-full bg-salvus-surface border rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-salvus-text-primary placeholder:text-salvus-text-muted transition-colors focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50 min-h-[42px]'
+      'w-full bg-salvus-surface border rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-salvus-text-primary placeholder:text-salvus-text-muted transition-colors focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50 min-h-11'
 
     const stateStyles = error
       ? 'border-salvus-critical focus:border-salvus-critical focus:ring-salvus-critical/20'
@@ -50,7 +50,7 @@ Input.displayName = 'Input'
 export const Textarea = forwardRef(
   ({ error = false, className = '', disabled = false, rows = 3, ...props }, ref) => {
     const baseStyles =
-      'w-full bg-salvus-surface border rounded-xl p-3.5 text-xs sm:text-sm text-salvus-text-primary placeholder:text-salvus-text-muted transition-colors focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50 resize-y'
+      'w-full bg-salvus-surface border rounded-xl p-3.5 text-base sm:text-sm text-salvus-text-primary placeholder:text-salvus-text-muted transition-colors focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50 resize-y'
 
     const stateStyles = error
       ? 'border-salvus-critical focus:border-salvus-critical focus:ring-salvus-critical/20'
@@ -73,7 +73,7 @@ Textarea.displayName = 'Textarea'
 export const Select = forwardRef(
   ({ error = false, className = '', disabled = false, children, ...props }, ref) => {
     const baseStyles =
-      'w-full bg-salvus-surface border rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-salvus-text-primary transition-colors focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50 min-h-[42px] cursor-pointer'
+      'w-full bg-salvus-surface border rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-salvus-text-primary transition-colors focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50 min-h-11 cursor-pointer'
 
     const stateStyles = error
       ? 'border-salvus-critical focus:border-salvus-critical focus:ring-salvus-critical/20'
@@ -144,8 +144,8 @@ export const FormField = ({
         </Label>
       )}
       {children}
-      {error && <p className="text-xs text-salvus-critical font-medium">{error}</p>}
-      {!error && helperText && <p className="text-xs text-salvus-text-muted">{helperText}</p>}
+      {error && <p className="text-sm text-salvus-critical-text font-medium">{error}</p>}
+      {!error && helperText && <p className="text-sm text-salvus-text-secondary">{helperText}</p>}
     </div>
   )
 }

@@ -121,7 +121,7 @@ Evacuation Shelter Reception, Intake & Safe Resolution
 ```
 
 1. **Citizen Safety Console (`/citizen`):** A lightweight, low-bandwidth mobile-first interface for citizens to configure emergency readiness (persistent contacts, medical passport, offline pass), broadcast geo-tagged distress beacons, report localized hazards in-app with photo attachments, inspect elevation-safe shelter routes, and follow a **State-Focused Progressive Disclosure Emergency Journey** from SOS to safe resolution.
-2. **Authority Command Center (`/authority`):** A high-density, low-cognitive-load operational cockpit for emergency coordinators to view real-time incident queues, inspect AI triage recommendations with confidence scores, calculate deterministic vehicle match rankings, dispatch specialized units with 1 click, inspect victim medical summaries, and oversee shelter logistics.
+2. **Authority Command Center (`/authority`):** A calm workspace for dispatchers: the most urgent report on top, a large map, and one next step per incident (review, send a unit, track, resolve). Units, shelters, hazards and the team have their own screens.
 
 ---
 
@@ -164,7 +164,7 @@ If external cloud AI providers experience outages or rate limits during a region
 
 ### 5. Calm Intelligence & State-Focused Progressive Disclosure
 
-The Authority Command Center operates on an **85–90% neutral slate budget** (`#080C12` base) where high-contrast semantic colors represent operational meaning only (Red = Critical Threat, Amber = Triage Warning, Blue = Active Selection, Green = Resolved / Safe). On the citizen side, **Progressive Disclosure** eliminates panic by displaying only the single most actionable component for the current state.
+The authority screens use soft neutral surfaces in light and dark. Colour has a meaning: red is danger to life, amber needs review, teal is the selected item or main action, green is free or open. On the citizen side, **Progressive Disclosure** eliminates panic by displaying only the single most actionable component for the current state.
 
 ### 6. Persistent Emergency Readiness & Offline Pass
 
@@ -291,72 +291,24 @@ Eliminates panic-induced cognitive overload by dynamically rendering strictly th
 
 ## Authority Command Center (`/authority`)
 
-```
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                              AUTHORITY COMMAND CENTER                                  │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ [ Active: 14 ]  [ Critical: 3 ]  [ Fleet Deployed: 8/12 ]  [ Available Beds: 684 ]     │
-├──────────────────────────────┬─────────────────────────────┬───────────────────────────┤
-│ LIVE INCIDENT QUEUE          │ TACTICAL GEOSPATIAL MAP     │ INCIDENT INSPECTOR        │
-│                              │                             │                           │
-│ 🚨 #SV-2048 • CRITICAL       │ [ Leaflet Dark Surface ]   │ Ticket: #SV-2048 (SOS)    │
-│    Flash Flood • 3 Trapped   │ • Active SOS Beacons (Pulsing)│ Reporter: Pritesh Jena   │
-│    AI Urgency: 9.4/10        │ • Fleet Units (SVG Vessels) │ Medical: Asthma | O+      │
-│    NDRF Boat Rec. (94/100)   │ • Real-time Route Corridors │ AI Triage: High (0.92)    │
-│                              │ • Shelter Capacity Indicators│                           │
-│ ⚠️ #SV-2047 • WARNING        │                             │ [ Verify Triage ]         │
-│    Downed Power Line         │                             │ [ Deterministic Dispatch ]│
-│    AI Urgency: 6.2/10        │                             │                           │
-└──────────────────────────────┴─────────────────────────────┴───────────────────────────┘
-```
+Five screens, each with its own URL:
 
-The Authority Command Center serves as a high-density, multi-panel operational cockpit for emergency coordinators:
+| Screen    | URL                   | What it is for                                                |
+| :-------- | :-------------------- | :------------------------------------------------------------ |
+| Incidents | `/authority`          | Review reports, send a unit, follow it, close the incident    |
+| Units     | `/authority/units`    | See what each rescue unit is doing, take a unit offline       |
+| Shelters  | `/authority/shelters` | Free beds per shelter, and a warning when a hazard is near it |
+| Hazards   | `/authority/hazards`  | A short situation summary, official warnings, report clusters |
+| Team      | `/authority/team`     | Staff accounts                                                |
 
-### 1. Operational Metrics Strip
+On the Incidents screen the most urgent report is on top. Opening it shows what happened, where, who is affected and one next step:
 
-Instant high-level situation metrics: Active Incidents, Critical Threats, Fleet Deployment Ratio, Available Shelter Beds, and 24h Resolved Cases.
+1. **Review:** a person confirms the report or corrects its type, severity and the unit needed. The AI only suggests.
+2. **Send:** the best unit comes first, ranked by the fixed scoring rules, with its arrival time and route. A person confirms.
+3. **Track:** the unit moves on the map until it arrives. A different unit can be sent.
+4. **Resolve:** the incident closes and the unit is free again.
 
-### 2. Priority Ingestion Queue
-
-Scan-friendly list sorting incidents by urgency. Displays severity badges, hazard category pills, elapsed response time, victim headcount, and AI triage status.
-
-### 3. Tactical Geospatial Command Map
-
-Full-screen Leaflet dark-surface map with:
-
-- Custom SVG pins with animated pulsing radar halos for active distress beacons.
-- Real-time vehicle positions with heading vectors and operational status colors.
-- Dynamic route corridor polylines (OSRM road routes or 15-waypoint fallback arcs).
-- Spatial incident clusters and hazard proximity warning circles around evacuation shelters.
-
-### 4. Incident Inspector & Audit Timeline
-
-Provides complete operational context for the selected incident:
-
-- Reporter contact details and exact GPS coordinates with accuracy radius.
-- **Evacuee Medical Summary:** Blood group, critical conditions, allergies, and mobility requirements extracted securely from the citizen's readiness profile.
-- **Designated Emergency Contacts:** Verified next-of-kin list for automated notification dispatch.
-- **Evidence Lightbox:** High-resolution photo inspection with zoom and checksum verification.
-- **Forward-Only State Machine Progression:** Controls to advance or resolve missions.
-
-### 5. AI Decision Support & Triage Inspector
-
-- **Facts vs. Inference Separation:** Distinct panels separating _Reported Conditions (Grounded Facts)_ from _AI Synthesis & Reasoning_.
-- **Qualitative Confidence Tiers:** Calibrated ratings (`High Confidence >= 0.80`, `Moderate Confidence 0.60–0.79`, `Low / Needs Review < 0.60`).
-- **Uncertainty & Ambiguity Flags:** Explicit caveats highlighting unverified victim counts or sparse descriptions.
-- **1-Click Verification:** Authorizes AI recommendations and synchronizes state to the citizen console.
-
-### 6. Responder Fleet Matrix
-
-Complete fleet visibility across specialized units (Inflatable Rescue Boats, ALS Ambulances, Heavy Debris Crews, Hazmat Teams). Inspects craft readiness (`AVAILABLE`, `ASSIGNED`, `EN_ROUTE`, `ON_SCENE`, `OFFLINE`), crew leads, VHF radio frequencies, and capacity load.
-
-### 7. Explainable Dispatch Recommendation Panel
-
-Computes and ranks top eligible rescue units using the 6-factor deterministic algorithm. Displays individual factor breakdowns, transit ETA, route distance, and a single-click **Confirm Dispatch** action.
-
-### 8. Shelter Logistics & Intake Panel
-
-Real-time monitoring of municipal evacuation centers with live bed occupancy meters, 72-hour supply status (`ADEQUATE`, `LOW`, `CRITICAL`), amenities tags, and automated **Hazard Proximity Alerts** if an active threat approaches within 1.5 km.
+"Show details" opens the AI reasoning, what is not certain, unit scores, photos, the nearest shelters and the history.
 
 ---
 

@@ -143,11 +143,10 @@ async def create_incident(
                 recipient_role=UserRole.AUTHORITY,
                 type=NotificationType.AUTHORITY_NEW_CRITICAL_INCIDENT,
                 priority=NotificationPriority.CRITICAL,
-                title=f"CRITICAL DISPATCH: #{incident.ticket_id}",
+                title=f"New {'SOS' if incident.is_sos else 'urgent report'} {incident.ticket_id}",
                 message=(
-                    f"New {incident.type.upper()} distress beacon reported at "
-                    f"{incident.latitude:.4f}, {incident.longitude:.4f} "
-                    f"({incident.affected_count} affected). Immediate allocation required."
+                    f"{incident.type.replace('_', ' ').capitalize()}, "
+                    f"{incident.affected_count} affected. Review it to send a unit."
                 ),
                 incident_id=incident.id,
                 dedup_key=f"authority:incident:{incident.id}:critical_new",
