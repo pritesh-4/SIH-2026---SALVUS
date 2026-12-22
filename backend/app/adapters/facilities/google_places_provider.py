@@ -34,7 +34,7 @@ logger = logging.getLogger("salvus.facilities.google")
 GOOGLE_NEARBY_SEARCH_URL = "https://places.googleapis.com/v1/places:searchNearby"
 DEFAULT_TIMEOUT_SECONDS = 7.0
 
-# Google Places (New) includedTypes mapping
+# Google Places (New) place types
 CATEGORY_GOOGLE_TYPES_MAPPING: dict[FacilityCategory, list[str]] = {
     FacilityCategory.HOSPITAL: ["hospital", "medical_clinic"],
     FacilityCategory.PHARMACY: ["pharmacy", "drugstore"],
@@ -150,7 +150,8 @@ class GooglePlacesFacilityProvider(BaseFacilityProvider):
         clamped_radius = min(10000.0, max(100.0, float(radius_m)))
 
         payload = {
-            "includedTypes": types,
+            # The main type only: a hospital with a pharmacy inside is not a pharmacy
+            "includedPrimaryTypes": types,
             "maxResultCount": 20,
             "locationRestriction": {
                 "circle": {

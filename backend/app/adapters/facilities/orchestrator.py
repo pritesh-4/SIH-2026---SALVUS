@@ -150,6 +150,7 @@ class FacilityOrchestrator:
         )
 
         failed_categories: list[FacilityCategory] = []
+        empty_categories: list[FacilityCategory] = []
 
         for cat, (places, status) in primary_results.items():
             dur_ms = (time.perf_counter() - start_t) * 1000.0
@@ -162,22 +163,28 @@ class FacilityOrchestrator:
             )
             if status in ("OK", "EMPTY"):
                 collected_facilities.extend(places)
+                if not places:
+                    empty_categories.append(cat)
             else:
                 failed_categories.append(cat)
 
-        # 2. Selective Fallback for failed categories ONLY
-        if failed_categories:
+        # 2. Selective fallback for failed categories. Google also double-checks empty ones: its
+        # map is far more complete in India. OSM is not asked, Geoapify already uses its data.
+        retry_categories = list(failed_categories)
+        if self.google_provider.is_configured():
+            retry_categories += empty_categories
+        if retry_categories:
             fallback = (
                 self.google_provider if self.google_provider.is_configured() else self.osm_provider
             )
             if fallback.provider_id != primary.provider_id:
-                failed_names = [c.value for c in failed_categories]
+                retry_names = [c.value for c in retry_categories]
                 logger.info(
                     f"[Orchestrator] Invoking fallback provider '{fallback.provider_name}' "
-                    f"for failed categories: {failed_names}"
+                    f"for failed or empty categories: {retry_names}"
                 )
                 fallback_results = await fallback.fetch_all_categories_concurrent(
-                    lat=lat, lon=lon, radius_m=radius_m, categories=failed_categories, client=client
+                    lat=lat, lon=lon, radius_m=radius_m, categories=retry_categories, client=client
                 )
 
                 for cat, (places, status) in fallback_results.items():
@@ -190,7 +197,7 @@ class FacilityOrchestrator:
                             provider_used=fallback.provider_name,
                             duration_ms=(time.perf_counter() - start_t) * 1000.0,
                         )
-                    else:
+                    elif cat in failed_categories:
                         # Fallback also failed for this category
                         category_statuses[cat.value] = CategoryStatusReport(
                             category=cat,

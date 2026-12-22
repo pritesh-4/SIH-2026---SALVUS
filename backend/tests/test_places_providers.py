@@ -10,6 +10,7 @@ from app.adapters.facilities.geoapify_provider import (
     GeoapifyFacilityProvider,
 )
 from app.adapters.facilities.google_places_provider import GooglePlacesFacilityProvider
+from app.adapters.facilities.orchestrator import FacilityOrchestrator
 from app.models import SourceStatus
 from app.models.facility import FacilityCategory
 
@@ -57,7 +58,7 @@ async def test_google_is_not_asked_for_types_it_rejects():
     asked = set()
 
     def record(request):
-        asked.update(json.loads(request.content)["includedTypes"])
+        asked.update(json.loads(request.content)["includedPrimaryTypes"])
         return httpx.Response(200, json={})
 
     for category in FacilityCategory:
@@ -76,3 +77,48 @@ async def test_geoapify_is_not_asked_for_hydrants_or_unknown_categories():
     }
     assert set(CATEGORY_GEOAPIFY_MAPPING) == set(FacilityCategory)
     assert GeoapifyFacilityProvider(api_key="test-key").is_configured()
+
+
+async def nearby(google_reply, geoapify_reply=None):
+    """Nearby fire stations when Geoapify finds nothing (or fails) and Google replies this way."""
+    orchestrator = FacilityOrchestrator(
+        primary_provider=GeoapifyFacilityProvider(api_key="test-key")
+    )
+    orchestrator.google_provider = GooglePlacesFacilityProvider(api_key="test-key")
+    geoapify_reply = geoapify_reply or httpx.Response(200, json={"features": []})
+    asked = []
+
+    def reply(request):
+        asked.append(request.url.host)
+        return google_reply if "google" in request.url.host else geoapify_reply
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        places, _, _, state, _ = await orchestrator.get_nearby_facilities(
+            LAT, LON, categories=[FacilityCategory.FIRE_STATION], client=client
+        )
+    return [p.name for p in places], state.value, len(asked)
+
+
+async def test_google_is_asked_when_geoapify_finds_nothing():
+    found = httpx.Response(200, json={"places": [PLACE]})
+    assert await nearby(found) == (["City Hospital"], "AVAILABLE", 2)
+
+
+async def test_nothing_nearby_stays_nothing_nearby_when_google_fails():
+    # Geoapify did answer, so this is not an outage
+    assert await nearby(httpx.Response(403, json={})) == ([], "NO_RESULTS", 2)
+
+
+async def test_both_failing_is_an_outage():
+    down = httpx.Response(500, json={})
+    assert await nearby(httpx.Response(403, json={}), down) == ([], "UNAVAILABLE", 2)
+
+
+async def test_google_is_not_asked_when_geoapify_finds_places():
+    feature = {
+        "properties": {"name": "Panposh Fire Station", "place_id": "p1"},
+        "geometry": {"type": "Point", "coordinates": [LON, LAT]},
+    }
+    found = httpx.Response(200, json={"features": [feature]})
+    result = await nearby(httpx.Response(500, json={}), found)
+    assert result == (["Panposh Fire Station"], "AVAILABLE", 1)
